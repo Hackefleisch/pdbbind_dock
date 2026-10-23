@@ -56,6 +56,7 @@ affinity/                Track 3 — score vs. affinity (S7): the interface delt
   train.py, report.py    CLIs: the grid label set x split x pool x aggregation -> data/affinity/; tables + figures -> data/figures/affinity/
   diagnostics.py         regression-to-the-mean table + pose-energy-distribution statistics vs pK -> data/figures/affinity/diagnostics.md
   basins.py              A.3 step 2a: pairwise ligand RMSD + leader clustering per docking run -> data/affinity/basins/
+  basin_test.py          A.3 step 2a test: basin statistics vs pK (partial correlations + affinity grid) -> data/affinity/basin_test/
 scripts/                 run_*.slurm, filter_pdbbind.py, h5_size.py
 docs/                    methods-level documentation and the paper planning documents
 data/                    ALL inputs, docking outputs, caches, figures — git-ignored
@@ -235,8 +236,18 @@ test complexes, l1 fits.
   (92 % singletons, best basin 2–4 poses), at 2 Å into ~190 (76 % singletons, best basin 6–10),
   so populations are resolved only at 2 Å; the native basin exists in 86–95 % of the runs and is
   not the best in 24–40 % (1.5–1.9 REU above the minimum); % best basin native = the benchmark's
-  Success@1 exactly. The test of the basin statistics against pK (S7 to-do) and step 2b are not
-  implemented yet; Appendix A.3 as a whole is Paper 1 material (decided 2026-10-22).
+  Success@1 exactly. Appendix A.3 as a whole is Paper 1 material (decided 2026-10-22).
+- `basin_test.py` — **the test of step 2a** (2026-10-23, [docs/basins.md](docs/basins.md) §9):
+  per labelled complex × perturb pool × cutoff the run / LSE / native-basin statistics of the
+  basin tables, (1) the partial-correlation protocol of affinity.md §8.2 (ρ with pK, size, e_min,
+  n_hits; partial ρ given size, size + e_min, + n_hits; matched weak / strong), (2) the S7 grid on
+  the three splits with the basin group, the number of basins, the LSE estimators and the oracle
+  native group added to the references (paired ΔMAE to the reweighting + size, lower bounds).
+  `uv run python -m affinity.basin_test` (2 min) → `data/affinity/basin_test/`, tables in
+  `data/figures/affinity/basin_test.md`. Result: weak positive at 2 Å from the number of basins
+  (partial ρ −0.12 to −0.15, −0.01 to −0.04 pK beyond the reweighting + size), nothing at 1 Å;
+  population, width, native basin and the basin-weighted LSE estimators null (population-weighted
+  worse than the minimum). Open: cutoffs 3–4 Å, then the go / no-go for step 2b.
 - Result (2026-10-22, headline cell, MAE in pK): constant 1.56, unmodified 1.49, ligand size
   1.46, reweighted 1.45–1.46; the 95 % lower bound sits 2.4 pK below the prediction and certifies
   a 10 µM binder for ~10 % of the complexes; the best hit (1.54) and the relaxed holo complex
@@ -297,6 +308,7 @@ SLURM scripts expect the same names under `$WORKSPACE/data/`.
 | `ranking/<run>/` | small | Track 2 runs written by `ranking.train`: model, scaler, per-run tables, `results.json/.md`, `train.log`. |
 | `ranking/degeneracy/`, `ranking/degeneracy_total/` | 530 M each | S6 tables of `ranking.degeneracy` (interface-delta terms / raw totals): `runs.parquet`, `poses.parquet` (one row per pose of every perturb run with a hit), `summary.{csv,md}`. |
 | `affinity/` | 27 M | Track 3 (`affinity.train`): `features.parquet` (per complex × pool × aggregation: the aggregated terms, interface delta, RMSD), `labels.csv`, `baseline_all.csv`, `results.csv`, `weights.csv` + `.wts`, `predictions.parquet`, `results.{json,md}`, `train.log`. |
+| `affinity/basin_test/` | 14 M | the step 2a test (`affinity.basin_test`): `basin_features.parquet` (per labelled complex × pool × cutoff), `correlations.csv`, `matched.csv`, `grid_results.csv`, `grid_predictions.parquet`, `config.json`, `basin_test.log`. |
 | `affinity/basins/` | 4.0 G | A.3 step 2a (`affinity.basins`): `poses.parquet` (basin id per pose and cutoff), `basins.parquet` (one row per basin), `runs.parquet` (one row per run × cutoff), `rmsd/<set>.h5` (the condensed pairwise ligand RMSD matrices, float16, 3.1 G for PDBbind), `summary.{csv,md}`, `config.json`, `basins.log`. |
 | `failed_logs/` | 472 K | SLURM `.out`/`.err` of the 57 docking tasks that failed on the cluster; source of `docking_analysis/failed_pdb_ids/`. |
 | `figures/` | — | Generated figures and tables: `benchmark/` (Track 1), `ranking/` (Track 2 report), `degeneracy/` (S6 figures, examples, embeddings, `degeneracy_tables.md`), `affinity/` (Track 3 tables + figures); regenerated, safe to clear. |

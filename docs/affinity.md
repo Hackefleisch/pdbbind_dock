@@ -572,7 +572,11 @@ this null result with more machinery unless it changes three things:
   poses that sit near the minimum — and needs pairwise ligand RMSDs per run (what the deleted
   cluster cache held; recomputable with `docking.ligand_rmsd`). *Done as step 2a on 2026-10-22:*
   `affinity.basins` computes them for every perturb run and clusters the poses into basins
-  ([basins.md](basins.md)).
+  ([basins.md](basins.md)). *Tested 2026-10-23* (`affinity.basin_test`, [basins.md](basins.md)
+  §9): the geometric statistics give the same null for population and width (partial ρ within
+  ±0.08 for the best and the native basin, the population-weighted log-sum-exp worse than the
+  minimum) and one weak positive — the number of 2 Å basins of a run, partial ρ −0.12 to −0.15
+  with pK given size and minimum, −0.01 to −0.04 pK of MAE beyond the reweighting + size.
 - **Every spread statistic scales with |e_min| and the ligand size.** Step 2 must normalise per
   complex (z-scored energies as in the degeneracy analysis) or condition on the minimum and the
   size, and report the partial gain, not the raw correlation.

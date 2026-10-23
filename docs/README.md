@@ -21,7 +21,8 @@ file(s) it documents.
   evaluation and the results (source: [`affinity/`](../affinity/)).
 - [basins.md](basins.md) — Track 3, Appendix A.3 step 2a: the basins of every docking run —
   pairwise symmetry-corrected ligand RMSD, greedy leader clustering, the basin and run tables
-  and their descriptive statistics (source: [`affinity/basins.py`](../affinity/basins.py)).
+  and their descriptive statistics, and the test of the basin statistics against pK (source:
+  [`affinity/basins.py`](../affinity/basins.py), [`affinity/basin_test.py`](../affinity/basin_test.py)).
 
 ## Paper 1 (characterisation of RosettaLigand)
 

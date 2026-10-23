@@ -29,8 +29,11 @@ have far fewer basins (ρ −0.77 between the number of basins and the number of
 of basins also grows with the ligand size (ρ 0.45). The share of runs whose best basin is native
 reproduces the benchmark's Success@1 exactly (53.1 / 65.9 / 72.0 % for `apo_relax` / `crystal` /
 `relax` · `perturb` on PDBbind). Whether any of this carries affinity information beyond the
-minimum and the ligand size is the next step (the test of S7's to-do, affinity.md §8.2 protocol);
-these tables and the stored RMSD matrices are its input.
+minimum and the ligand size was tested on 2026-10-23 (§9): **a weak positive at 2 Å carried by
+the number of basins** (partial ρ −0.12 to −0.15 with pK given size and minimum; −0.010 to −0.04
+pK of MAE beyond the reweighting + size, 1–3 % of the error), nothing at 1 Å, and nothing from
+the population or width of the best or the native basin or from the basin-weighted free
+energies — the population-weighted estimator is worse than the minimum.
 
 ## 1. Question and setup
 
@@ -55,7 +58,7 @@ depth (the founder's score) and width (the RMSD spread of the members) — and t
 | Clustering | greedy **leader** clustering on the ordered poses: the best pose founds basin 0; every following pose joins the first founder (in score order) within the cutoff, or founds the next basin. The founder is the basin's minimum, so "the minimum defines the basin" |
 | Cutoffs | **1 Å** (the first test of the decision) and **2 Å** (the hit cutoff and the legacy grid's value, the reference), both from the same matrix |
 | Hit / native | a pose is a hit when its symmetry-corrected `rmsd_to_crystal` ≤ 2 Å; a basin is **native** when its founder is a hit; the **native basin** of a run is the lowest native basin |
-| Not done here | the test of the basin statistics against pK (S7's to-do: population / width of the best and the native basin, basins within a few REU of the minimum, basin-weighted log-sum-exp estimators = Paper 2's S2 / S3, through the partial-correlation protocol of affinity.md §8.2 and as features of the affinity grid) — the next step and the go / no-go for step 2b |
+| The test | the basin statistics against pK (S7's to-do: population / width of the best and the native basin, basins within a few REU of the minimum, basin-weighted log-sum-exp estimators = Paper 2's S2 / S3, through the partial-correlation protocol of affinity.md §8.2 and as features of the affinity grid) — `affinity.basin_test`, §9; the go / no-go for step 2b |
 
 ## 2. Definitions
 
@@ -322,14 +325,10 @@ the native region for weak and strong binders alike; the unbiased catchments nee
 run A with recorded starts. On the existing data the populations are what they are: a descriptive
 map of where 300 perturbed starts end, with the native basin holding 3–13 of them.
 
-**Next step (S7's to-do).** From `runs.parquet` and `basins.parquet`: population and width of
-the best and the native basin, the number of basins within 2 / 5 REU of the minimum, the
-population entropy, and the basin-weighted log-sum-exp estimators (weight = population, Paper 2's
-S2; weight = width, S3) per labelled complex, through the partial-correlation protocol of
-affinity.md §8.2 (ρ with pK, with the heavy-atom count, partial ρ given size and minimum, the
-matched weak / strong comparison) and as additional features in the affinity grid (MAE against the
-calibrated interface delta, the lower bounds). A positive result is the go for step 2b; a null
-result closes the ensemble question on the existing samples and hands it to run A.
+**The test (S7's to-do)** — done in §9: population and width of the best and the native basin,
+the number of basins within 2 / 5 REU of the minimum, the population entropy and the
+basin-weighted log-sum-exp estimators per labelled complex, through the partial-correlation
+protocol of affinity.md §8.2 and as additional features in the affinity grid.
 
 ## 8. Validation
 
@@ -350,3 +349,236 @@ Checks performed on 2026-10-22 (smoke test on four complexes per set) and 2026-1
 - Full run (2026-10-23): the share of runs with a native best basin and the share of runs with a
   hit equal the benchmark's Success@1 and `any_hit` on every set × receptor state (§6.1); all
   35,748 runs clustered, no pose without coordinates, 0 errors.
+
+## 9. The test: the basin statistics against pK (2026-10-23, `affinity.basin_test`)
+
+Source: `affinity/basin_test.py` → `data/affinity/basin_test/` (`basin_features.parquet`,
+`correlations.csv`, `matched.csv`, `grid_results.csv`, `grid_predictions.parquet`) and the tables
+in `data/figures/affinity/basin_test.md`. Run with `uv run python -m affinity.basin_test` (2 min).
+
+### 9.1 Setup
+
+Per labelled complete PDBbind complex (Kd + Ki exact, 6,708), per perturb pool and cutoff (1 Å,
+2 Å), the statistics of §2.4 as features: the **prediction-time group** (`n_basins`,
+`n_singletons`, `n_eff`, `pop_entropy`, basins within 2 / 5 REU of the minimum, population /
+share / width (mean, max) / singleton flag of the best basin, population of the largest basin
+and whether it is the best), the **basin-weighted log-sum-exp estimators** over the founders'
+interface deltas at kT = 1 and 3 REU (unweighted over the distinct minima; weight = population,
+Paper 2's S2; weight = ln(1 + population); weight = width, S3; the width of a singleton is set to
+cutoff / 2, close to the median width of the populated basins), and the **oracle group** that
+needs the crystal pose (population, width, gap and index of the native basin, the number of
+native basins; a run without a native basin gets population 0, the largest founder gap and the
+index beyond the last basin). Two evaluations:
+
+1. the partial-correlation protocol of affinity.md §8.2 on all 6,708 complexes: Spearman ρ with
+   pK, with the heavy-atom count, with the run minimum `e_min` and with the hit count, and the
+   partial ρ with pK after regressing both on the heavy-atom count, on heavy atoms + `e_min`, and
+   on those + `n_hits` (the pose-correctness confounder);
+2. the affinity grid of S7 on the three splits (train → l1 / l2 point fit, val → conformal
+   slack, test and CASF core → evaluation, 2,000 bootstrap resamples): the constant, the
+   calibrated interface delta, the size and the reweighting + size as references, then the basin
+   group alone and added to each reference, the number of basins alone added to the reweighting +
+   size, each LSE estimator calibrated alone (as a replacement for the minimum), and the oracle
+   group added to the reweighting + size. The question is the paired ΔMAE to **reweighted +
+   size**: the gain beyond the seven terms and the ligand size.
+
+### 9.2 Correlation protocol — `apo_relax` · `perturb`, 2 Å (n = 6,708)
+
+| statistic | ρ pK | ρ heavy atoms | ρ e_min | ρ n_hits | partial ρ given heavy | partial ρ given heavy, e_min | partial ρ given heavy, e_min, n_hits |
+|---|---|---|---|---|---|---|---|
+| n_basins | 0.216 | 0.789 | -0.085 | -0.821 | -0.207 | -0.119 | -0.129 |
+| n_singletons | 0.233 | 0.806 | -0.110 | -0.801 | -0.221 | -0.134 | -0.137 |
+| n_eff | 0.194 | 0.763 | -0.054 | -0.844 | -0.226 | -0.132 | -0.147 |
+| n_basins_within2 | -0.275 | -0.195 | 0.677 | -0.212 | -0.203 | -0.047 | -0.042 |
+| n_basins_within5 | -0.327 | -0.193 | 0.784 | -0.289 | -0.271 | -0.096 | -0.091 |
+| best_population | -0.040 | -0.456 | -0.176 | 0.800 | 0.158 | 0.059 | 0.041 |
+| best_width_mean | -0.163 | -0.349 | 0.291 | 0.131 | -0.003 | 0.057 | 0.059 |
+| best_width_max | -0.107 | -0.452 | 0.037 | 0.549 | 0.131 | 0.081 | 0.068 |
+| best_singleton | -0.006 | 0.277 | 0.168 | -0.454 | -0.164 | -0.085 | -0.075 |
+| largest_population | -0.116 | -0.623 | -0.055 | 0.877 | 0.168 | 0.075 | 0.073 |
+| S_basin_kT3 | 0.303 | 0.095 | -0.765 | 0.405 | 0.284 | 0.081 | 0.073 |
+| S_pop_kT3 | 0.394 | 0.648 | -0.662 | -0.387 | 0.152 | -0.010 | -0.002 |
+| S_logpop_kT3 | 0.367 | 0.314 | -0.807 | 0.163 | 0.258 | 0.046 | 0.044 |
+| S_width_kT3 | 0.325 | 0.163 | -0.793 | 0.356 | 0.275 | 0.060 | 0.051 |
+| F_basin_kT3 | -0.382 | -0.545 | 0.800 | 0.191 | -0.169 | 0.081 | 0.073 |
+| F_pop_kT3 | -0.290 | -0.101 | 0.852 | -0.405 | -0.268 | -0.010 | -0.002 |
+| native_population | -0.089 | -0.517 | -0.146 | 0.953 | 0.128 | 0.026 | 0.011 |
+| native_width_mean | -0.182 | -0.404 | 0.231 | 0.314 | -0.009 | 0.030 | 0.030 |
+| native_gap | -0.142 | 0.047 | 0.456 | -0.530 | -0.153 | -0.052 | -0.039 |
+| native_basin | -0.161 | 0.048 | 0.495 | -0.538 | -0.198 | -0.078 | -0.064 |
+| n_native_basins | -0.109 | -0.419 | -0.001 | 0.630 | 0.086 | 0.026 | 0.015 |
+| n_hits | -0.107 | -0.562 | -0.112 | 1.000 | 0.130 | 0.033 | -0.014 |
+| e_min | -0.425 | -0.407 | 1.000 | -0.112 | -0.284 | 0.030 | -0.015 |
+| n_heavy | 0.453 | 1.000 | -0.407 | -0.562 | -0.048 | -0.032 | -0.006 |
+
+The same at 1 Å:
+
+| statistic | ρ pK | ρ heavy atoms | ρ e_min | ρ n_hits | partial ρ given heavy | partial ρ given heavy, e_min | partial ρ given heavy, e_min, n_hits |
+|---|---|---|---|---|---|---|---|
+| n_basins | 0.031 | 0.485 | 0.194 | -0.784 | -0.161 | -0.055 | -0.024 |
+| n_singletons | 0.040 | 0.499 | 0.180 | -0.776 | -0.171 | -0.063 | -0.040 |
+| n_eff | 0.022 | 0.469 | 0.210 | -0.791 | -0.166 | -0.055 | -0.027 |
+| n_basins_within2 | -0.297 | -0.284 | 0.682 | -0.081 | -0.178 | -0.028 | -0.026 |
+| n_basins_within5 | -0.364 | -0.323 | 0.802 | -0.138 | -0.244 | -0.073 | -0.070 |
+| best_population | 0.063 | -0.173 | -0.356 | 0.608 | 0.127 | 0.008 | -0.024 |
+| best_width_mean | -0.154 | -0.299 | 0.169 | 0.236 | -0.036 | -0.006 | -0.009 |
+| best_width_max | -0.092 | -0.309 | -0.038 | 0.480 | 0.047 | 0.002 | -0.021 |
+| best_singleton | -0.065 | 0.147 | 0.327 | -0.500 | -0.156 | -0.024 | -0.007 |
+| largest_population | 0.022 | -0.345 | -0.269 | 0.751 | 0.154 | 0.041 | 0.005 |
+| S_basin_kT3 | 0.368 | 0.297 | -0.818 | 0.202 | 0.268 | 0.050 | 0.047 |
+| S_pop_kT3 | 0.387 | 0.481 | -0.714 | -0.160 | 0.216 | 0.035 | 0.041 |
+| S_logpop_kT3 | 0.389 | 0.386 | -0.802 | 0.057 | 0.255 | 0.045 | 0.046 |
+| S_width_kT3 | 0.379 | 0.332 | -0.821 | 0.158 | 0.265 | 0.044 | 0.042 |
+| F_basin_kT3 | -0.339 | -0.371 | 0.812 | -0.003 | -0.196 | 0.050 | 0.047 |
+| F_pop_kT3 | -0.308 | -0.215 | 0.848 | -0.273 | -0.233 | 0.035 | 0.041 |
+| native_population | 0.026 | -0.283 | -0.314 | 0.785 | 0.131 | 0.009 | -0.034 |
+| native_width_mean | -0.173 | -0.331 | 0.190 | 0.302 | -0.046 | -0.010 | -0.013 |
+| native_gap | -0.142 | 0.053 | 0.452 | -0.536 | -0.153 | -0.056 | -0.044 |
+| native_basin | -0.166 | 0.040 | 0.497 | -0.538 | -0.196 | -0.079 | -0.064 |
+| n_native_basins | -0.160 | -0.616 | 0.025 | 0.904 | 0.121 | 0.057 | 0.043 |
+| n_hits | -0.107 | -0.562 | -0.112 | 1.000 | 0.130 | 0.033 | -0.014 |
+| e_min | -0.425 | -0.407 | 1.000 | -0.112 | -0.284 | 0.030 | -0.015 |
+| n_heavy | 0.453 | 1.000 | -0.407 | -0.562 | -0.048 | -0.032 | -0.006 |
+
+(`native_hits_frac` is constant where defined and is left out; the full tables for the three
+pools are in `basin_test.md`.)
+
+### 9.3 Affinity grid — LP-PDBBind test complexes, `apo_relax` · `perturb`, 2 Å, l1 fits
+
+| predictor | n | MAE [95 % CI] | ΔMAE vs unmodified | ΔMAE vs reweighted + size | ΔMAE vs constant | r | conformal LB: slack | coverage % | ≥ pK 5 % | ≥ pK 6 % |
+|---|---|---|---|---|---|---|---|---|---|---|
+| constant (training median / mean) | 1874 | 1.56 [1.51, 1.61] | +0.06 [+0.03, +0.10] | +0.11 [+0.06, +0.15] | — | nan | 2.40 | 91.5 | 0.0 | 0.0 |
+| unmodified (interface delta, calibrated) | 1874 | 1.49 [1.44, 1.54] | — | +0.04 [+0.02, +0.07] | -0.06 [-0.10, -0.03] | 0.308 | 2.38 | 93.7 | 9.3 | 2.2 |
+| ligand size (heavy atoms) | 1874 | 1.46 [1.41, 1.51] | -0.03 [-0.07, +0.00] | +0.01 [-0.01, +0.03] | -0.10 [-0.13, -0.06] | 0.418 | 2.00 | 93.8 | 8.3 | 1.5 |
+| reweighted + size (reference of the gain) | 1874 | 1.45 [1.40, 1.50] | -0.04 [-0.07, -0.02] | — | -0.11 [-0.15, -0.06] | 0.429 | 2.07 | 95.0 | 13.6 | 2.7 |
+| basin statistics alone | 1874 | 1.50 [1.45, 1.56] | +0.01 [-0.02, +0.04] | +0.05 [+0.03, +0.08] | -0.05 [-0.09, -0.01] | 0.350 | 2.32 | 95.2 | 10.1 | 2.7 |
+| interface delta + basin statistics | 1874 | 1.48 [1.43, 1.54] | -0.01 [-0.03, +0.02] | +0.03 [+0.02, +0.05] | -0.07 [-0.11, -0.03] | 0.368 | 2.30 | 95.9 | 10.5 | 3.0 |
+| size + basin statistics | 1874 | 1.43 [1.38, 1.47] | -0.07 [-0.09, -0.04] | -0.02 [-0.04, -0.01] | -0.13 [-0.17, -0.09] | 0.437 | 2.17 | 94.8 | 12.6 | 2.5 |
+| reweighted + size + basin statistics | 1874 | 1.43 [1.39, 1.48] | -0.06 [-0.09, -0.03] | -0.02 [-0.03, -0.01] | -0.12 [-0.16, -0.08] | 0.439 | 2.09 | 94.7 | 14.6 | 3.0 |
+| size + number of basins | 1874 | 1.45 [1.41, 1.50] | -0.04 [-0.07, -0.01] | +0.00 [-0.02, +0.03] | -0.10 [-0.14, -0.07] | 0.417 | 1.92 | 92.6 | 11.5 | 3.0 |
+| reweighted + size + number of basins | 1874 | 1.44 [1.39, 1.49] | -0.05 [-0.08, -0.03] | -0.01 [-0.02, -0.00] | -0.12 [-0.16, -0.08] | 0.431 | 2.07 | 94.9 | 14.0 | 2.8 |
+| LSE over basins, unweighted, kT = 1 REU, calibrated alone | 1874 | 1.49 [1.44, 1.54] | -0.00 [-0.01, +0.00] | +0.04 [+0.01, +0.06] | -0.07 [-0.11, -0.03] | 0.318 | 2.34 | 93.4 | 9.0 | 2.4 |
+| LSE over basins, unweighted, kT = 3 REU, calibrated alone | 1874 | 1.47 [1.42, 1.52] | -0.02 [-0.04, -0.00] | +0.02 [-0.01, +0.05] | -0.09 [-0.12, -0.05] | 0.342 | 2.32 | 92.7 | 7.5 | 0.5 |
+| LSE over basins, weight = population (S2), kT = 1 REU, calibrated alone | 1874 | 1.51 [1.46, 1.56] | +0.02 [+0.01, +0.03] | +0.06 [+0.03, +0.09] | -0.05 [-0.08, -0.01] | 0.268 | 2.41 | 93.0 | 8.2 | 1.5 |
+| LSE over basins, weight = population (S2), kT = 3 REU, calibrated alone | 1874 | 1.52 [1.47, 1.57] | +0.03 [+0.01, +0.05] | +0.07 [+0.03, +0.11] | -0.04 [-0.06, -0.01] | 0.204 | 2.35 | 90.7 | 4.9 | 0.5 |
+| LSE over basins, weight = ln(1 + population), kT = 3 REU, calibrated alone | 1874 | 1.48 [1.44, 1.53] | -0.01 [-0.03, +0.01] | +0.03 [+0.00, +0.06] | -0.07 [-0.10, -0.04] | 0.301 | 2.35 | 92.3 | 6.5 | 0.9 |
+| LSE over basins, weight = width (S3), kT = 1 REU, calibrated alone | 1874 | 1.49 [1.44, 1.54] | -0.00 [-0.01, +0.00] | +0.04 [+0.01, +0.07] | -0.07 [-0.10, -0.03] | 0.317 | 2.34 | 93.4 | 9.2 | 2.3 |
+| LSE over basins, weight = width (S3), kT = 3 REU, calibrated alone | 1874 | 1.47 [1.43, 1.52] | -0.02 [-0.04, +0.01] | +0.03 [-0.00, +0.05] | -0.08 [-0.11, -0.05] | 0.332 | 2.30 | 92.5 | 5.9 | 0.3 |
+| reweighted + size + the four LSE estimators (kT = 3) | 1874 | 1.45 [1.40, 1.49] | -0.05 [-0.07, -0.02] | -0.00 [-0.01, +0.01] | -0.11 [-0.15, -0.07] | 0.425 | 2.13 | 95.1 | 13.7 | 2.6 |
+| ORACLE: native-basin statistics alone | 1874 | 1.51 [1.47, 1.56] | +0.02 [-0.01, +0.06] | +0.07 [+0.03, +0.10] | -0.04 [-0.07, -0.01] | 0.221 | 2.44 | 92.7 | 6.2 | 0.1 |
+| ORACLE: reweighted + size + native-basin statistics | 1874 | 1.45 [1.40, 1.50] | -0.04 [-0.06, -0.01] | +0.00 [+0.00, +0.01] | -0.10 [-0.15, -0.06] | 0.426 | 2.05 | 95.0 | 14.4 | 2.8 |
+| ORACLE: reweighted + size + basin + native-basin statistics | 1874 | 1.43 [1.38, 1.48] | -0.06 [-0.09, -0.04] | -0.02 [-0.03, -0.01] | -0.13 [-0.17, -0.09] | 0.443 | 2.12 | 95.0 | 14.0 | 2.9 |
+
+The same cell at 1 Å:
+
+| predictor | n | MAE [95 % CI] | ΔMAE vs unmodified | ΔMAE vs reweighted + size | ΔMAE vs constant | r | conformal LB: slack | coverage % | ≥ pK 5 % | ≥ pK 6 % |
+|---|---|---|---|---|---|---|---|---|---|---|
+| constant (training median / mean) | 1874 | 1.56 [1.51, 1.61] | +0.06 [+0.03, +0.10] | +0.11 [+0.06, +0.15] | — | nan | 2.40 | 91.5 | 0.0 | 0.0 |
+| unmodified (interface delta, calibrated) | 1874 | 1.49 [1.44, 1.54] | — | +0.04 [+0.02, +0.07] | -0.06 [-0.10, -0.03] | 0.308 | 2.38 | 93.7 | 9.3 | 2.2 |
+| ligand size (heavy atoms) | 1874 | 1.46 [1.41, 1.51] | -0.03 [-0.07, +0.00] | +0.01 [-0.01, +0.03] | -0.10 [-0.13, -0.06] | 0.418 | 2.00 | 93.8 | 8.3 | 1.5 |
+| reweighted + size (reference of the gain) | 1874 | 1.45 [1.40, 1.50] | -0.04 [-0.07, -0.02] | — | -0.11 [-0.15, -0.06] | 0.429 | 2.07 | 95.0 | 13.6 | 2.7 |
+| basin statistics alone | 1874 | 1.52 [1.47, 1.57] | +0.02 [-0.00, +0.05] | +0.07 [+0.04, +0.09] | -0.04 [-0.08, -0.00] | 0.335 | 2.39 | 95.5 | 9.3 | 2.1 |
+| interface delta + basin statistics | 1874 | 1.50 [1.45, 1.56] | +0.01 [-0.01, +0.03] | +0.05 [+0.03, +0.07] | -0.05 [-0.10, -0.01] | 0.363 | 2.32 | 95.6 | 10.8 | 3.7 |
+| size + basin statistics | 1874 | 1.45 [1.40, 1.50] | -0.04 [-0.07, -0.02] | +0.00 [-0.01, +0.02] | -0.11 [-0.15, -0.06] | 0.410 | 2.14 | 94.6 | 13.0 | 2.2 |
+| reweighted + size + basin statistics | 1874 | 1.46 [1.41, 1.51] | -0.03 [-0.06, -0.00] | +0.01 [+0.00, +0.02] | -0.10 [-0.14, -0.05] | 0.419 | 2.13 | 95.0 | 13.9 | 2.6 |
+| size + number of basins | 1874 | 1.46 [1.41, 1.51] | -0.03 [-0.07, +0.00] | +0.01 [-0.01, +0.03] | -0.10 [-0.13, -0.06] | 0.403 | 1.93 | 92.7 | 11.2 | 2.1 |
+| reweighted + size + number of basins | 1874 | 1.45 [1.40, 1.50] | -0.04 [-0.07, -0.02] | +0.00 [+0.00, +0.00] | -0.11 [-0.15, -0.06] | 0.429 | 2.07 | 95.0 | 13.6 | 2.7 |
+| LSE over basins, unweighted, kT = 1 REU, calibrated alone | 1874 | 1.49 [1.44, 1.54] | -0.00 [-0.01, +0.00] | +0.04 [+0.02, +0.07] | -0.06 [-0.10, -0.03] | 0.311 | 2.32 | 93.0 | 9.3 | 2.5 |
+| LSE over basins, unweighted, kT = 3 REU, calibrated alone | 1874 | 1.48 [1.44, 1.53] | -0.01 [-0.03, +0.01] | +0.04 [+0.00, +0.07] | -0.07 [-0.10, -0.05] | 0.298 | 2.34 | 91.7 | 4.4 | 0.2 |
+| LSE over basins, weight = population (S2), kT = 1 REU, calibrated alone | 1874 | 1.51 [1.46, 1.56] | +0.02 [+0.01, +0.02] | +0.06 [+0.03, +0.09] | -0.05 [-0.08, -0.01] | 0.273 | 2.46 | 93.4 | 7.7 | 1.7 |
+| LSE over basins, weight = population (S2), kT = 3 REU, calibrated alone | 1874 | 1.52 [1.47, 1.57] | +0.03 [+0.00, +0.04] | +0.07 [+0.03, +0.10] | -0.04 [-0.07, -0.01] | 0.220 | 2.35 | 90.8 | 5.1 | 0.6 |
+| LSE over basins, weight = ln(1 + population), kT = 3 REU, calibrated alone | 1874 | 1.49 [1.45, 1.54] | +0.00 [-0.02, +0.02] | +0.05 [+0.01, +0.08] | -0.06 [-0.09, -0.03] | 0.266 | 2.39 | 91.6 | 5.3 | 0.5 |
+| LSE over basins, weight = width (S3), kT = 1 REU, calibrated alone | 1874 | 1.50 [1.45, 1.55] | +0.01 [-0.00, +0.01] | +0.05 [+0.02, +0.07] | -0.06 [-0.09, -0.02] | 0.302 | 2.32 | 93.0 | 8.8 | 2.4 |
+| LSE over basins, weight = width (S3), kT = 3 REU, calibrated alone | 1874 | 1.50 [1.45, 1.54] | +0.00 [-0.02, +0.03] | +0.05 [+0.01, +0.08] | -0.06 [-0.09, -0.03] | 0.273 | 2.35 | 91.6 | 3.8 | 0.2 |
+| reweighted + size + the four LSE estimators (kT = 3) | 1874 | 1.46 [1.42, 1.51] | -0.03 [-0.05, -0.00] | +0.01 [+0.01, +0.02] | -0.09 [-0.14, -0.05] | 0.412 | 2.09 | 94.8 | 15.0 | 3.0 |
+| ORACLE: native-basin statistics alone | 1874 | 1.47 [1.42, 1.52] | -0.02 [-0.06, +0.02] | +0.02 [-0.02, +0.06] | -0.09 [-0.11, -0.06] | 0.276 | 2.49 | 92.8 | 0.1 | 0.0 |
+| ORACLE: reweighted + size + native-basin statistics | 1874 | 1.45 [1.40, 1.50] | -0.04 [-0.07, -0.02] | -0.00 [-0.00, +0.00] | -0.11 [-0.15, -0.07] | 0.430 | 2.07 | 95.0 | 13.6 | 2.7 |
+| ORACLE: reweighted + size + basin + native-basin statistics | 1874 | 1.46 [1.41, 1.51] | -0.04 [-0.06, -0.01] | +0.01 [-0.00, +0.02] | -0.10 [-0.14, -0.06] | 0.419 | 2.14 | 95.1 | 13.4 | 2.5 |
+
+### 9.4 The gain beyond the reweighting + size across splits, pools and cutoffs (l1, test complexes)
+
+ΔMAE in pK, paired on the same bootstrap resamples, negative = better than the reweighting + size;
+the last two columns are the LSE estimators calibrated alone against the calibrated minimum:
+
+| split | pool | cutoff (Å) | n | reweighted + size (MAE) | + basin statistics | + number of basins | ORACLE + native-basin statistics | LSE over basins alone vs unmodified | S2 (population) alone vs unmodified |
+|---|---|---|---|---|---|---|---|---|---|
+| lppdbbind | `apo_relax_docking_perturb` | 1 | 1874 | 1.448 | +0.012 [+0.002, +0.021] | +0.000 [+0.000, +0.000] | -0.001 [-0.004, +0.002] | -0.008 [-0.030, +0.013] | +0.025 [+0.005, +0.045] |
+| lppdbbind | `crystal_docking_perturb` | 1 | 1874 | 1.457 | -0.008 [-0.018, +0.001] | -0.002 [-0.003, -0.001] | +0.003 [-0.004, +0.009] | -0.014 [-0.035, +0.006] | +0.024 [+0.006, +0.042] |
+| lppdbbind | `relax_docking_perturb` | 1 | 1874 | 1.448 | -0.004 [-0.012, +0.004] | -0.000 [-0.001, +0.001] | +0.004 [-0.001, +0.008] | -0.011 [-0.032, +0.008] | +0.023 [+0.005, +0.042] |
+| hac | `apo_relax_docking_perturb` | 1 | 271 | 1.370 | +0.011 [-0.010, +0.032] | -0.002 [-0.008, +0.003] | +0.001 [-0.011, +0.012] | +0.110 [+0.053, +0.166] | +0.144 [+0.095, +0.191] |
+| hac | `crystal_docking_perturb` | 1 | 271 | 1.385 | +0.005 [-0.021, +0.033] | +0.000 [-0.003, +0.003] | -0.001 [-0.017, +0.015] | +0.079 [+0.023, +0.136] | +0.097 [+0.054, +0.145] |
+| hac | `relax_docking_perturb` | 1 | 271 | 1.368 | +0.001 [-0.024, +0.025] | +0.000 [-0.007, +0.008] | -0.001 [-0.011, +0.009] | +0.091 [+0.035, +0.145] | +0.105 [+0.059, +0.147] |
+| cleansplit | `apo_relax_docking_perturb` | 1 | 151 | 1.454 | +0.019 [-0.021, +0.058] | -0.003 [-0.024, +0.020] | +0.012 [-0.007, +0.031] | +0.035 [-0.036, +0.105] | +0.102 [+0.045, +0.164] |
+| cleansplit | `crystal_docking_perturb` | 1 | 151 | 1.447 | +0.019 [-0.021, +0.061] | +0.000 [-0.015, +0.018] | +0.008 [-0.009, +0.026] | +0.013 [-0.054, +0.080] | +0.067 [+0.011, +0.124] |
+| cleansplit | `relax_docking_perturb` | 1 | 151 | 1.431 | +0.023 [-0.016, +0.062] | +0.004 [-0.015, +0.026] | +0.012 [-0.001, +0.025] | +0.043 [-0.027, +0.109] | +0.078 [+0.020, +0.134] |
+| lppdbbind | `apo_relax_docking_perturb` | 2 | 1874 | 1.448 | -0.016 [-0.026, -0.006] | -0.010 [-0.016, -0.004] | +0.004 [+0.002, +0.006] | -0.023 [-0.045, -0.002] | +0.028 [+0.007, +0.048] |
+| lppdbbind | `crystal_docking_perturb` | 2 | 1874 | 1.457 | -0.025 [-0.036, -0.014] | -0.013 [-0.021, -0.006] | +0.008 [+0.001, +0.017] | -0.029 [-0.049, -0.009] | +0.027 [+0.008, +0.046] |
+| lppdbbind | `relax_docking_perturb` | 2 | 1874 | 1.448 | -0.031 [-0.041, -0.020] | -0.010 [-0.016, -0.004] | +0.006 [+0.001, +0.012] | -0.025 [-0.045, -0.006] | +0.024 [+0.005, +0.043] |
+| hac | `apo_relax_docking_perturb` | 2 | 271 | 1.370 | -0.032 [-0.058, -0.006] | -0.022 [-0.040, -0.004] | -0.006 [-0.014, +0.002] | +0.076 [+0.018, +0.131] | +0.141 [+0.094, +0.187] |
+| hac | `crystal_docking_perturb` | 2 | 271 | 1.385 | -0.025 [-0.054, +0.005] | -0.018 [-0.036, +0.001] | -0.002 [-0.009, +0.006] | +0.049 [-0.006, +0.104] | +0.090 [+0.046, +0.135] |
+| hac | `relax_docking_perturb` | 2 | 271 | 1.368 | -0.030 [-0.061, +0.003] | -0.017 [-0.036, +0.003] | +0.000 [-0.012, +0.013] | +0.061 [+0.006, +0.115] | +0.095 [+0.051, +0.137] |
+| cleansplit | `apo_relax_docking_perturb` | 2 | 151 | 1.454 | -0.039 [-0.075, -0.001] | -0.024 [-0.052, +0.005] | +0.009 [-0.009, +0.029] | -0.020 [-0.093, +0.048] | +0.118 [+0.055, +0.184] |
+| cleansplit | `crystal_docking_perturb` | 2 | 151 | 1.447 | +0.005 [-0.033, +0.047] | -0.015 [-0.040, +0.016] | +0.004 [-0.011, +0.021] | -0.021 [-0.084, +0.045] | +0.084 [+0.023, +0.142] |
+| cleansplit | `relax_docking_perturb` | 2 | 151 | 1.431 | -0.013 [-0.051, +0.027] | -0.009 [-0.036, +0.022] | +0.008 [-0.013, +0.029] | +0.002 [-0.065, +0.065] | +0.088 [+0.027, +0.149] |
+
+Pearson r of the l2 fits (the CASF-comparable number), `apo_relax` · `perturb`, 2 Å:
+
+| split | n | unmodified (interface delta, calibrated) | ligand size (heavy atoms) | reweighted + size (reference of the gain) | reweighted + size + number of basins | reweighted + size + basin statistics |
+|---|---|---|---|---|---|---|
+| lppdbbind | 1874 | 0.308 | 0.418 | 0.426 | 0.428 | 0.431 |
+| hac | 271 | 0.520 | 0.535 | 0.629 | 0.643 | 0.655 |
+| cleansplit | 151 | 0.493 | 0.639 | 0.652 | 0.661 | 0.675 |
+
+### 9.5 Reading
+
+**A weak positive at 2 Å, carried by the number of basins; nothing at 1 Å; nothing from the
+population or width of any basin, from the native basin, or from the basin-weighted free
+energies.**
+
+- **Number of basins.** At 2 Å the count of distinct minima has a partial ρ with pK of −0.12 to
+  −0.15 given size and minimum (−0.13 to −0.18 given also the hit count, −0.11 to −0.13 given the
+  seven terms and the size) on all three pools: at matched size, minimum and terms, runs that
+  collapse into *fewer* 2 Å basins belong to stronger binders. Its raw ρ with pK is +0.22 only
+  because it rises with the ligand size (ρ 0.79 with the heavy-atom count), and the matched
+  table shows the same: within quintiles of `e_min` the strong binders, being larger, have more
+  basins, not fewer. Added to the reweighting + size it lowers the MAE by 0.010 [0.004, 0.016]
+  pK on LP-PDBBind, 0.022 [0.004, 0.040] on the CASF core and 0.024 [−0.005, 0.052] on
+  CleanSplit; the whole basin group by 0.016 / 0.032 / 0.039 (all three CIs exclude zero on
+  LP-PDBBind, two of three on the other splits), with the gain on the `relax` and `crystal`
+  pools of the same size. Pearson r rises by 0.005 (LP-PDBBind) to 0.026 (CASF core). At 1 Å
+  the group adds nothing or hurts (+0.012 [+0.002, +0.021]) and the coefficient of the number of
+  basins is zero: when every pose is its own basin the count carries no information.
+- **Population and width.** `best_population`, `best_width_*`, `largest_population` and the
+  population entropy have partial ρ within ±0.08 at both cutoffs; the hit-count control changes
+  nothing. The population hypothesis of affinity.md §8 is null in geometric form too.
+- **The native basin (oracle).** Adding the native basin's population, width, gap and index to
+  the reweighting + size changes the MAE by +0.004 [+0.002, +0.006] (LP-PDBBind), −0.006
+  (CASF core), +0.009 (CleanSplit): knowing which basin is native and how it is populated adds
+  nothing. Whether strong binders fill their native basin more densely is answered on these
+  samples: they do not (partial ρ of `native_population` 0.01–0.03).
+- **Log-sum-exp over basins.** Every estimator tracks `e_min` (ρ 0.80–0.99) and has partial ρ
+  within ±0.08. Calibrated alone, the population-weighted S2 is *worse* than the minimum
+  (+0.028 [+0.007, +0.048] pK on LP-PDBBind, +0.11 to +0.28 on the small splits), the unweighted
+  and the width-weighted versions marginally better than the minimum on LP-PDBBind (−0.023
+  [−0.045, −0.002], −0.017 [−0.039, +0.005]) and worse elsewhere; added to the reweighting + size
+  the four estimators give −0.003 [−0.012, +0.007]. Population weighting penalises the deep
+  minima of large ligands, which are the strong binders — the catchment bias predicted in
+  affinity.md §8.3.
+- **Lower bounds.** The conformal slack of the reweighting + size moves from 2.07 to 2.09 pK
+  with the basin group and the share certified above pK 5 from 13.6 to 14.6 %: no practical
+  change.
+
+**What the signal is.** The count of 2 Å basins is the only statistic that survives the
+conditioning, and its sign is the opposite of a population argument: not a well-populated
+native basin but a *less fragmented run* at matched size and energy. The plausible reading is
+geometric — an enclosed, well-defined pocket leaves 300 perturbed starts fewer distinct 2 Å
+placements than an open or shallow one, and enclosure goes with affinity — but the data here
+cannot separate that from other causes, and the effect is 0.01–0.04 pK, 1–3 % of the MAE.
+
+**Consequences.** (i) Step 2b's premise on the existing samples is not supported: a fitted
+density over the same poses would have to recover an effect that the discrete statistics put at
+≤ 0.04 pK, and the population-type weights that a density would produce make the estimate worse,
+not better. (ii) The cutoff trend (nothing at 1 Å, a small effect at 2 Å, where the basins first
+have populations) is the argument for the planned extension to 3–4 Å: the stored matrices make
+it a re-clustering plus this test (about 40 minutes). (iii) The number of basins at 2 Å is a
+cheap descriptor that could join the terms in S7's reweighting; its value is small.
