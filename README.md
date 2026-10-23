@@ -237,6 +237,7 @@ uv run python -m affinity.train                 # feature cache + the grid, ~15 
 uv run python -m affinity.report                # tables and figures
 uv run python -m affinity.diagnostics           # regression-to-the-mean and pose-energy-distribution diagnostics
 uv run python -m affinity.basins                # basins of every perturb run (pairwise ligand RMSD + leader clustering), ~30 min
+uv run python -m affinity.basins --from-matrices --cutoffs 3 4   # re-cluster the stored run at other cutoffs, 1 min
 uv run python -m affinity.basin_test            # the basin statistics against pK (partial correlations + the affinity grid), 2 min
 ```
 

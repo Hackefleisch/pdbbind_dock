@@ -286,7 +286,7 @@ The paper is told as three tracks (story update of 2026-10-09), each with a lead
 |---|---|---|---|
 | **T1 — Benchmark** | How well does RosettaLigand work on PDBbind, PoseBusters and Astex? *Side aim:* by which mode does it sample near-crystal structures — when does it find the crystal basin at all? | Paul / Luca; side aim Josephine | S1, S2, S3, S4, S8 |
 | **T2 — Fix the ranking** | Can the failure mode (picking the right pose) be repaired? Reweighting + ML heads give mild improvements only; then *why?* — the energy-degeneracy analysis (Appendix A.1) and the per-complex oracle probe (A.2), with UMAP/t-SNE as illustration | Luca; analysis Paul | S5, S6 |
-| **T3 — Affinity** | Can score ↔ binding free energy be improved? Reweighting of the best pose (done: +0.06 in r, and the interface delta stays below the ligand-size baseline on LP-PDBBind), then the basins of the existing poses (A.3 step 2a: clustering and the basin-statistics test done 2026-10-23 — weak positive from the number of 2 Å basins, population / width / native basin / basin-weighted free energies null) and the fitted-density free energy with Bayesian uncertainty (step 2b). **All of A.3 is Paper 1 material (decided 2026-10-22)** | Paul | S7 |
+| **T3 — Affinity** | Can score ↔ binding free energy be improved? Reweighting of the best pose (done: +0.06 in r, and the interface delta stays below the ligand-size baseline on LP-PDBBind), then the basins of the existing poses (A.3 step 2a: clustering and the basin-statistics test done 2026-10-23 at 1–4 Å — weak positive from the number of basins, strongest at 3 Å; population / width / native basin / basin-weighted free energies null) and the fitted-density free energy with Bayesian uncertainty (step 2b). **All of A.3 is Paper 1 material (decided 2026-10-22)** | Paul | S7 |
 
 The logic that links them: T1 establishes that the sampler works, T2 that the energies cannot tell
 right from wrong, and T3 turns both facts around — if the samples are physically plausible but the
@@ -609,10 +609,16 @@ resists → baseline affinity correlation → outlook (Paper 2).*
     lower bounds do not move (certified ≥ pK 5: 13.6 → 14.6 %). Reading: the only surviving
     signal is a *less fragmented run* at matched size and energy (plausibly pocket enclosure),
     worth 1–3 % of the MAE; the population picture is null in geometric form, as the catchment
-    argument predicted. **Open:** the planned extension of the cutoff to 3–4 Å (re-clustering on
-    the stored matrices + this test, ~40 min), and the go / no-go for step 2b on these samples
-    (the test does not support it: a fitted density would have to recover ≤ 0.04 pK, and
-    population-type weights make the estimate worse). The populations are catchments of starts
+    argument predicted. **Cutoffs 3 and 4 Å (2026-10-23, re-clustered from the stored matrices,
+    basins.md §9.6):** the count signal peaks at 3 Å — partial ρ −0.17 to −0.19 given size,
+    minimum and hit count on all three pools; −0.026 [−0.035, −0.017] / −0.044 / −0.053 pK beyond
+    the reweighting + size on LP-PDBBind / CASF core / CleanSplit (4 Å: −0.024 / −0.036 /
+    −0.049), Pearson r +0.015 to +0.032; the basin group adds less than the count alone; the
+    unweighted LSE over the distinct minima beats the calibrated minimum by 0.03–0.04 pK on
+    LP-PDBBind only; S2 worse than the minimum at every cutoff; the oracle native statistics
+    null at every cutoff; the certified share unchanged. **Open:** the go / no-go for step 2b on
+    these samples (the test does not support it: a fitted density would have to recover ≤ 0.05
+    pK, and population-type weights make the estimate worse). The populations are catchments of starts
     within 5 Å of the crystal placement; the unbiased version needs run A. The basin table also
     gives S6 the number of competing minima per run.
   - Appendix A.3 step 2b (the fitted-density free energy with Bayesian error bars) is new code
@@ -712,9 +718,8 @@ quotes them by accident; every one of them is superseded by §1 or must be recom
 7. Decide on Appendix B run A.
 8. Appendix A.3 step 2a: ~~the basins of every perturb run (clustering, basin tables, RMSD
    matrices)~~ done 2026-10-23 ([basins.md](basins.md)); ~~the test of the basin statistics
-   against pK (S7 to-do)~~ done 2026-10-23 (weak positive from the number of 2 Å basins, the
-   rest null; basins.md §9). Open: cutoffs 3–4 Å on the stored matrices, then the go / no-go
-   for step 2b.
+   against pK (S7 to-do)~~ done 2026-10-23 at 1, 2, 3 and 4 Å (weak positive from the number
+   of basins, strongest at 3 Å, the rest null; basins.md §9). Open: the go / no-go for step 2b.
 
 ---
 
@@ -957,8 +962,10 @@ resolved only at 2 Å. *The test run 2026-10-23* (`affinity/basin_test.py`, basi
 to-do): a weak positive at 2 Å from the number of basins (−0.01 to −0.04 pK beyond the
 reweighting + size, partial ρ −0.12 to −0.15), nothing at 1 Å, nothing from population, width,
 the native basin or the basin-weighted log-sum-exp estimators (the population-weighted one is
-worse than the minimum). Step 2b on these samples is therefore not supported by the test; the
-cutoff extension to 3–4 Å is the open cheap check before that decision.
+worse than the minimum). *Cutoffs 3 and 4 Å (2026-10-23, basins.md §9.6):* the count signal
+peaks at 3 Å (partial ρ −0.18; −0.026 / −0.044 / −0.053 pK beyond the reweighting + size on the
+three splits, 2–4 % of the MAE); everything else stays null. Step 2b on these samples is
+therefore not supported by the test; the decision is open.
 
 **Paper 1 / Paper 2 boundary — decided 2026-10-22 (§4, item 4): Appendix A.3 is part of Paper 1.**
 Step 2 is the descriptive, non-learned sibling of Paper 2's estimator ladder (S3–S5 there), and

@@ -92,7 +92,7 @@ def tables_markdown(df: pd.DataFrame) -> str:
            "absolute Success@k of the Rosetta interface delta; every other row is the paired difference to it on the same runs "
            "with a percentile-bootstrap 95 % interval. Approaches: `tree` LightGBM LambdaRank on the seven raw interface terms; "
            "`reweighted` non-negative reweighting of the seven raw interface terms from a random start or from the Rosetta weights "
-           "(`fa_atr` fixed at 0.8 as the gauge; the learned weights are Rosetta weights, see `weights.wts` of the run); "
+           "(all seven weights free, the learned set normalised to `fa_atr` = 0.8 afterwards; it is a Rosetta weight set, see `weights.wts` of the run); "
            "`ranker` Luca Friebe's MLP on robust-scaled features with his BCE + InfoNCE loss. All are trained on the pooled "
            "relax · perturb + apo_relax · perturb runs of the PDBbind training complexes of the split (buckets per complex and "
            "receptor state; the Astex-overlapping entries removed) and selected on the validation complexes. "

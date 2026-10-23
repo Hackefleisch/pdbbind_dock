@@ -575,8 +575,9 @@ this null result with more machinery unless it changes three things:
   ([basins.md](basins.md)). *Tested 2026-10-23* (`affinity.basin_test`, [basins.md](basins.md)
   §9): the geometric statistics give the same null for population and width (partial ρ within
   ±0.08 for the best and the native basin, the population-weighted log-sum-exp worse than the
-  minimum) and one weak positive — the number of 2 Å basins of a run, partial ρ −0.12 to −0.15
-  with pK given size and minimum, −0.01 to −0.04 pK of MAE beyond the reweighting + size.
+  minimum) and one weak positive — the number of basins of a run, strongest at a 3 Å cutoff:
+  partial ρ −0.18 with pK given size, minimum and hit count, −0.026 to −0.053 pK of MAE beyond
+  the reweighting + size on the three splits (basins.md §9.6).
 - **Every spread statistic scales with |e_min| and the ligand size.** Step 2 must normalise per
   complex (z-scored energies as in the degeneracy analysis) or condition on the minimum and the
   size, and report the partial gain, not the raw correlation.

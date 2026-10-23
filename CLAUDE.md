@@ -232,7 +232,8 @@ test complexes, l1 fits.
   affinity.basins [--score total] [--limit N]` → `data/affinity/basins/{poses,basins,runs}.parquet`,
   `rmsd/<set>.h5` (condensed float16 matrices, `load_rmsd_matrix`), `summary.{csv,md}`,
   `config.json` (~30 min, 22 workers, one BLAS thread per worker; start it detached with
-  `setsid nohup`). Result (run of 2026-10-23, 35,748 runs): at 1 Å a run falls into ~270 basins
+  `setsid nohup`); `--from-matrices [DIR] --cutoffs 3 4` re-clusters a stored run from its
+  matrices (1 min, → `basins_c3_4/`). Result (run of 2026-10-23, 35,748 runs): at 1 Å a run falls into ~270 basins
   (92 % singletons, best basin 2–4 poses), at 2 Å into ~190 (76 % singletons, best basin 6–10),
   so populations are resolved only at 2 Å; the native basin exists in 86–95 % of the runs and is
   not the best in 24–40 % (1.5–1.9 REU above the minimum); % best basin native = the benchmark's
@@ -244,10 +245,12 @@ test complexes, l1 fits.
   the three splits with the basin group, the number of basins, the LSE estimators and the oracle
   native group added to the references (paired ΔMAE to the reweighting + size, lower bounds).
   `uv run python -m affinity.basin_test` (2 min) → `data/affinity/basin_test/`, tables in
-  `data/figures/affinity/basin_test.md`. Result: weak positive at 2 Å from the number of basins
-  (partial ρ −0.12 to −0.15, −0.01 to −0.04 pK beyond the reweighting + size), nothing at 1 Å;
-  population, width, native basin and the basin-weighted LSE estimators null (population-weighted
-  worse than the minimum). Open: cutoffs 3–4 Å, then the go / no-go for step 2b.
+  `data/figures/affinity/basin_test.md` (`--basins-dir data/affinity/basins_c3_4 --cutoffs 3 4
+  --out-dir data/affinity/basin_test_c3_4` for the 3–4 Å tables). Result (1–4 Å): a weak positive
+  from the number of basins, strongest at 3 Å (partial ρ −0.18 given size, minimum and hits;
+  −0.026 / −0.044 / −0.053 pK beyond the reweighting + size on the three splits), nothing at 1 Å;
+  population, width, native basin and the basin-weighted LSE estimators null at every cutoff
+  (population-weighted worse than the minimum). Open: the go / no-go for step 2b.
 - Result (2026-10-22, headline cell, MAE in pK): constant 1.56, unmodified 1.49, ligand size
   1.46, reweighted 1.45–1.46; the 95 % lower bound sits 2.4 pK below the prediction and certifies
   a 10 µM binder for ~10 % of the complexes; the best hit (1.54) and the relaxed holo complex
@@ -308,7 +311,8 @@ SLURM scripts expect the same names under `$WORKSPACE/data/`.
 | `ranking/<run>/` | small | Track 2 runs written by `ranking.train`: model, scaler, per-run tables, `results.json/.md`, `train.log`. |
 | `ranking/degeneracy/`, `ranking/degeneracy_total/` | 530 M each | S6 tables of `ranking.degeneracy` (interface-delta terms / raw totals): `runs.parquet`, `poses.parquet` (one row per pose of every perturb run with a hit), `summary.{csv,md}`. |
 | `affinity/` | 27 M | Track 3 (`affinity.train`): `features.parquet` (per complex × pool × aggregation: the aggregated terms, interface delta, RMSD), `labels.csv`, `baseline_all.csv`, `results.csv`, `weights.csv` + `.wts`, `predictions.parquet`, `results.{json,md}`, `train.log`. |
-| `affinity/basin_test/` | 14 M | the step 2a test (`affinity.basin_test`): `basin_features.parquet` (per labelled complex × pool × cutoff), `correlations.csv`, `matched.csv`, `grid_results.csv`, `grid_predictions.parquet`, `config.json`, `basin_test.log`. |
+| `affinity/basin_test/`, `affinity/basin_test_c3_4/` | 14 M each | the step 2a test (`affinity.basin_test`) at 1–2 Å and at 3–4 Å: `basin_features.parquet` (per labelled complex × pool × cutoff), `correlations.csv`, `matched.csv`, `grid_results.csv`, `grid_predictions.parquet`, `config.json`, `basin_test.log`. |
+| `affinity/basins_c3_4/` | 475 M | the 3 and 4 Å re-clustering of the stored run (`affinity.basins --from-matrices`): `poses`, `basins`, `runs` parquet, `summary.{csv,md}`, `config.json`; no matrices. |
 | `affinity/basins/` | 4.0 G | A.3 step 2a (`affinity.basins`): `poses.parquet` (basin id per pose and cutoff), `basins.parquet` (one row per basin), `runs.parquet` (one row per run × cutoff), `rmsd/<set>.h5` (the condensed pairwise ligand RMSD matrices, float16, 3.1 G for PDBbind), `summary.{csv,md}`, `config.json`, `basins.log`. |
 | `failed_logs/` | 472 K | SLURM `.out`/`.err` of the 57 docking tasks that failed on the cluster; source of `docking_analysis/failed_pdb_ids/`. |
 | `figures/` | — | Generated figures and tables: `benchmark/` (Track 1), `ranking/` (Track 2 report), `degeneracy/` (S6 figures, examples, embeddings, `degeneracy_tables.md`), `affinity/` (Track 3 tables + figures); regenerated, safe to clear. |

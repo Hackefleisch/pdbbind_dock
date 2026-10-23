@@ -47,6 +47,7 @@ Usage::
     uv run python -m affinity.basins                                   # three perturb protocols, three sets, 1 and 2 Å
     uv run python -m affinity.basins --limit 20 --out-dir /tmp/basins  # smoke test
     uv run python -m affinity.basins --score total                     # founders by the constraint-free total score
+    uv run python -m affinity.basins --from-matrices --cutoffs 3 4     # re-cluster the stored run at other cutoffs (-> basins_c3_4/, ~3 min)
 """
 
 from __future__ import annotations
@@ -201,6 +202,53 @@ def analyse_run(D: np.ndarray, valid: np.ndarray, score: np.ndarray, total: np.n
 # ---------------------------------------------------------------------------
 # per-file worker
 # ---------------------------------------------------------------------------
+def _assemble_run(set_name: str, pdb: str, protocol: str, seq_ids: np.ndarray, per_pose: dict, b_rows: list, r_rows: list,
+                  lig: dict) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """The per-pose, per-basin and per-run frames of one run with the key columns in front."""
+    meta = {"set": set_name, "pdb": pdb, "protocol": protocol, "receptor_state": "_".join(protocol.split("_")[:-2])}
+    pp = pd.DataFrame(per_pose)
+    pp.insert(0, "seq_id", np.asarray(seq_ids, dtype=np.int16))
+    bb, rr = pd.DataFrame(b_rows), pd.DataFrame(r_rows)
+    for frame in (pp, bb, rr):
+        for k, v in reversed(meta.items()):
+            frame.insert(0, k, v)
+    for k, v in lig.items():
+        rr[k] = v
+    return pp, bb, rr
+
+
+def recluster_batch(rmsd_path: str, set_name: str, complexes: list[tuple[str, pd.DataFrame, dict]], protocols, cutoffs,
+                    hit_cutoff: float = HIT_CUTOFF) -> list[dict]:
+    """Re-cluster stored runs at new cutoffs: ``complexes`` holds (pdb, its rows of ``poses.parquet``,
+    ligand columns of ``runs.parquet``); the matrices come from ``rmsd/<set>.h5``."""
+    out = []
+    with h5py.File(rmsd_path, "r") as f:
+        for pdb, rows, lig in complexes:
+            res = {"pdb": pdb, "set": set_name, "error": None, "poses": None, "basins": None, "runs": None, "matrices": {}}
+            try:
+                poses, basins, runs = [], [], []
+                for p in protocols:
+                    pr = rows[rows["protocol"] == p].sort_values("seq_id")
+                    if len(pr) == 0 or p not in f[pdb]:
+                        continue
+                    D = squareform(f[pdb][p][()].astype(np.float64))
+                    if len(D) != len(pr):
+                        raise ValueError(f"{p}: {len(D)} poses in the matrix, {len(pr)} in poses.parquet")
+                    per_pose, b_rows, r_rows = analyse_run(
+                        D, pr["valid"].to_numpy(bool), pr["score"].to_numpy(np.float64), pr["total"].to_numpy(np.float64),
+                        pr["rmsd_to_crystal"].to_numpy(np.float64), cutoffs, hit_cutoff)
+                    pp, bb, rr = _assemble_run(set_name, pdb, p, pr["seq_id"].to_numpy(), per_pose, b_rows, r_rows, lig)
+                    poses.append(pp)
+                    basins.append(bb)
+                    runs.append(rr)
+                if poses:
+                    res["poses"], res["basins"], res["runs"] = (pd.concat(x, ignore_index=True) for x in (poses, basins, runs))
+            except Exception as e:
+                res["error"] = f"{type(e).__name__}: {e}"
+            out.append(res)
+    return out
+
+
 def basins_one(h5_path: str, set_name: str, protocols=PERTURB_PROTOCOLS, cutoffs=DEFAULT_CUTOFFS, score: str = "idelta",
                hit_cutoff: float = HIT_CUTOFF, keep_matrices: bool = True) -> dict:
     """Basins of every requested protocol of one HDF5 file: ``{"pdb", "set", "error", "poses",
@@ -226,22 +274,10 @@ def basins_one(h5_path: str, set_name: str, protocols=PERTURB_PROTOCOLS, cutoffs
             per_pose, b_rows, r_rows = analyse_run(
                 D, valid, df[score_col].to_numpy(np.float64)[rows], df["total_score"].to_numpy(np.float64)[rows],
                 df["rmsd_to_crystal"].to_numpy(np.float64)[rows], cutoffs, hit_cutoff)
-            meta = {"set": set_name, "pdb": pdb, "protocol": p, "receptor_state": "_".join(p.split("_")[:-2])}
-            pp = pd.DataFrame(per_pose)
-            pp.insert(0, "seq_id", np.arange(len(rows), dtype=np.int16))
-            for k, v in reversed(meta.items()):
-                pp.insert(0, k, v)
+            lig = {"n_automorphisms": sym.n_automorphisms, "automorphisms_capped": sym.capped, "n_heavy": sym.n_heavy}
+            pp, bb, rr = _assemble_run(set_name, pdb, p, np.arange(len(rows), dtype=np.int16), per_pose, b_rows, r_rows, lig)
             poses.append(pp)
-            bb = pd.DataFrame(b_rows)
-            for k, v in reversed(meta.items()):
-                bb.insert(0, k, v)
             basins.append(bb)
-            rr = pd.DataFrame(r_rows)
-            for k, v in reversed(meta.items()):
-                rr.insert(0, k, v)
-            rr["n_automorphisms"] = sym.n_automorphisms
-            rr["automorphisms_capped"] = sym.capped
-            rr["n_heavy"] = sym.n_heavy
             runs.append(rr)
             if keep_matrices:
                 out["matrices"][p] = D[np.triu_indices(len(rows), 1)].astype(np.float16)
@@ -351,29 +387,63 @@ def _git_hash() -> str | None:
         return None
 
 
-def out_dir_for(score: str, base: Path = BASINS_DIR) -> Path:
-    return base if score == "idelta" else Path(f"{base}_{score}")
+def out_dir_for(score: str, base: Path = BASINS_DIR, cutoffs=None) -> Path:
+    """``<base>`` for the default run; ``<base>_<score>`` for another score; ``_c<tags>`` appended for a
+    re-clustering at other cutoffs (e.g. ``basins_c3_4``)."""
+    d = base if score == "idelta" else Path(f"{base}_{score}")
+    if cutoffs is not None:
+        d = Path(f"{d}_c{'_'.join(cutoff_tag(c) for c in cutoffs)}")
+    return d
+
+
+def _recluster_tasks(src: Path, sets, protocols, limit: int | None, batch: int = 40) -> tuple[list[tuple], dict]:
+    """Batches of (rmsd file, set, [(pdb, pose rows, ligand columns)]) from a stored run."""
+    poses = pd.read_parquet(src / "poses.parquet", columns=["set", "pdb", "protocol", "seq_id", "score", "total", "rmsd_to_crystal", "valid"])
+    runs = pd.read_parquet(src / "runs.parquet", columns=["set", "pdb", "cutoff", "n_automorphisms", "automorphisms_capped", "n_heavy"])
+    runs = runs[runs["cutoff"] == runs["cutoff"].iloc[0]].drop_duplicates(["set", "pdb"]).set_index(["set", "pdb"])
+    tasks, counts = [], {}
+    for s in sets:
+        ps = poses[(poses["set"] == s) & poses["protocol"].isin(protocols)]
+        pdbs = sorted(ps["pdb"].unique())
+        if limit:
+            pdbs = pdbs[:limit]
+        counts[s] = {"files": len(pdbs)}
+        groups = dict(tuple(ps.groupby("pdb", sort=False)))
+        items = [(pdb, groups[pdb], runs.loc[(s, pdb), ["n_automorphisms", "automorphisms_capped", "n_heavy"]].to_dict()) for pdb in pdbs]
+        tasks += [(str(src / "rmsd" / f"{s}.h5"), s, items[i:i + batch]) for i in range(0, len(items), batch)]
+    return tasks, counts
 
 
 def run(sets, protocols, cutoffs, score: str, out: Path, workers: int, limit: int | None, keep_matrices: bool,
-        hit_cutoff: float = HIT_CUTOFF, extract_dir=None, overwrite: bool = False) -> None:
+        hit_cutoff: float = HIT_CUTOFF, extract_dir=None, overwrite: bool = False, from_matrices: Path | None = None) -> None:
     out.mkdir(parents=True, exist_ok=True)
     targets = {n: out / f"{n}.parquet" for n in ("poses", "basins", "runs")}
     existing = [p.name for p in targets.values() if p.exists()]
     if existing and not overwrite:
         sys.exit(f"outputs exist in {out} (use --overwrite): {existing}")
-    files: list[tuple[str, str]] = []
-    counts = {}
-    for s in sets:
-        complete = set(complex_info(s, extract_dir)["pdb"])
-        fs = sorted((str(p), s) for p in H5_DIRS[s].glob("*.h5") if p.stem in complete)
-        if limit:
-            fs = fs[:limit]
-        counts[s] = {"complete": len(complete), "files": len(fs)}
-        files += fs
-    per_set = ", ".join(f"{s}: {c['files']:,}" for s, c in counts.items())
-    print(f"{len(files):,} files ({per_set}) -> {out} with {workers} workers; protocols {list(protocols)}, "
-          f"cutoffs {list(cutoffs)}, score {score}", flush=True)
+    t0 = time.time()
+    if from_matrices is not None:
+        keep_matrices = False
+        tasks, counts = _recluster_tasks(from_matrices, sets, protocols, limit)
+        n_files = sum(c["files"] for c in counts.values())
+        print(f"re-clustering {n_files:,} complexes from the stored matrices of {from_matrices} -> {out} with {workers} workers; "
+              f"protocols {list(protocols)}, cutoffs {list(cutoffs)} ({time.time() - t0:.0f}s to load)", flush=True)
+        jobs = [(recluster_batch, (rp, s, items, protocols, cutoffs, hit_cutoff)) for rp, s, items in tasks]
+    else:
+        files: list[tuple[str, str]] = []
+        counts = {}
+        for s in sets:
+            complete = set(complex_info(s, extract_dir)["pdb"])
+            fs = sorted((str(p), s) for p in H5_DIRS[s].glob("*.h5") if p.stem in complete)
+            if limit:
+                fs = fs[:limit]
+            counts[s] = {"complete": len(complete), "files": len(fs)}
+            files += fs
+        n_files = len(files)
+        per_set = ", ".join(f"{s}: {c['files']:,}" for s, c in counts.items())
+        print(f"{n_files:,} files ({per_set}) -> {out} with {workers} workers; protocols {list(protocols)}, "
+              f"cutoffs {list(cutoffs)}, score {score}", flush=True)
+        jobs = [(basins_one, (fp, s, protocols, cutoffs, score, hit_cutoff, keep_matrices)) for fp, s in files]
     sinks = {n: _ParquetSink(p, flush_rows={"poses": 400_000, "basins": 200_000, "runs": 20_000}[n]) for n, p in targets.items()}
     stores: dict[str, h5py.File] = {}
     if keep_matrices:
@@ -383,26 +453,26 @@ def run(sets, protocols, cutoffs, score: str, out: Path, workers: int, limit: in
             stores[s].attrs["description"] = ("condensed upper triangle (scipy squareform order) of the pairwise symmetry-corrected "
                                               "in-place heavy-atom ligand RMSD of the poses of one docking run, float16, pose order = seq_id")
     errors = []
-    t0 = time.time()
     done = 0
     with ProcessPoolExecutor(max_workers=workers) as pool:
-        futures = [pool.submit(basins_one, fp, s, protocols, cutoffs, score, hit_cutoff, keep_matrices) for fp, s in files]
+        futures = [pool.submit(fn, *a) for fn, a in jobs]
         for fut in as_completed(futures):
-            r = fut.result()
-            done += 1
-            if r["error"] is not None:
-                errors.append({"set": r["set"], "pdb": r["pdb"], "error": r["error"]})
-            else:
-                for n in sinks:
-                    sinks[n].add(r[n])
-                if keep_matrices:
-                    g = stores[r["set"]].require_group(r["pdb"])
-                    for p, v in r["matrices"].items():
-                        d = g.create_dataset(p, data=v)
-                        d.attrs["n"] = int(round((1 + np.sqrt(1 + 8 * len(v))) / 2))
-            if done % 200 == 0 or done == len(files):
-                el = time.time() - t0
-                print(f"  {done:,}/{len(files):,} files  {el / 60:.1f} min  ({done / el:.1f} files/s)  {len(errors)} errors", flush=True)
+            results = fut.result()
+            for r in (results if isinstance(results, list) else [results]):
+                done += 1
+                if r["error"] is not None:
+                    errors.append({"set": r["set"], "pdb": r["pdb"], "error": r["error"]})
+                else:
+                    for n in sinks:
+                        sinks[n].add(r[n])
+                    if keep_matrices:
+                        g = stores[r["set"]].require_group(r["pdb"])
+                        for p, v in r["matrices"].items():
+                            d = g.create_dataset(p, data=v)
+                            d.attrs["n"] = int(round((1 + np.sqrt(1 + 8 * len(v))) / 2))
+                if done % 200 == 0 or done == n_files:
+                    el = time.time() - t0
+                    print(f"  {done:,}/{n_files:,} files  {el / 60:.1f} min  ({done / el:.1f} files/s)  {len(errors)} errors", flush=True)
     for sk in sinks.values():
         sk.close()
     for st in stores.values():
@@ -416,6 +486,7 @@ def run(sets, protocols, cutoffs, score: str, out: Path, workers: int, limit: in
     (out / "summary.md").write_text("\n".join(md))
     config = {"schema": SCHEMA, "sets": list(sets), "protocols": list(protocols), "cutoffs": list(cutoffs), "score": score,
               "score_column": SCORES[score], "hit_cutoff": hit_cutoff, "keep_matrices": keep_matrices, "limit": limit,
+              "from_matrices": str(from_matrices) if from_matrices else None,
               "workers": workers, "counts": counts, "n_runs": int(len(runs) / len(cutoffs)), "n_errors": len(errors), "errors": errors,
               "git_hash": _git_hash(), "created": time.strftime("%Y-%m-%d %H:%M:%S"), "elapsed_s": time.time() - t0}
     (out / "config.json").write_text(json.dumps(config, indent=1))
@@ -434,13 +505,19 @@ def main(argv=None):
     ap.add_argument("--workers", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     ap.add_argument("--limit", type=int, default=None, help="only the first N complete complexes per set (smoke tests)")
     ap.add_argument("--no-matrices", action="store_true", help="do not store the pairwise RMSD matrices (rmsd/<set>.h5)")
-    ap.add_argument("--out-dir", type=Path, default=None, help=f"default {BASINS_DIR} (suffixed _<score> for --score total)")
+    ap.add_argument("--out-dir", type=Path, default=None, help=f"default {BASINS_DIR} (suffixed _<score> for --score total, _c<cutoffs> with --from-matrices)")
+    ap.add_argument("--from-matrices", type=Path, nargs="?", const=BASINS_DIR, default=None, metavar="DIR",
+                    help="re-cluster the runs of a stored output (its poses.parquet, runs.parquet and rmsd/<set>.h5) at the given cutoffs "
+                         f"instead of reading the HDF5 files (default DIR: {BASINS_DIR}); the score is the one of the stored run")
     ap.add_argument("--extract-dir", type=Path, default=None)
     ap.add_argument("--overwrite", action="store_true")
     args = ap.parse_args(argv)
-    out = args.out_dir or out_dir_for(args.score)
+    if args.from_matrices is not None:
+        stored = json.loads((args.from_matrices / "config.json").read_text())
+        args.score = stored["score"]
+    out = args.out_dir or out_dir_for(args.score, cutoffs=tuple(args.cutoffs) if args.from_matrices is not None else None)
     run(args.sets, tuple(args.protocols), tuple(args.cutoffs), args.score, out, args.workers, args.limit, not args.no_matrices,
-        args.hit_cutoff, args.extract_dir, args.overwrite)
+        args.hit_cutoff, args.extract_dir, args.overwrite, args.from_matrices)
 
 
 if __name__ == "__main__":

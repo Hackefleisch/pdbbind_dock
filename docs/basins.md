@@ -29,11 +29,12 @@ have far fewer basins (ρ −0.77 between the number of basins and the number of
 of basins also grows with the ligand size (ρ 0.45). The share of runs whose best basin is native
 reproduces the benchmark's Success@1 exactly (53.1 / 65.9 / 72.0 % for `apo_relax` / `crystal` /
 `relax` · `perturb` on PDBbind). Whether any of this carries affinity information beyond the
-minimum and the ligand size was tested on 2026-10-23 (§9): **a weak positive at 2 Å carried by
-the number of basins** (partial ρ −0.12 to −0.15 with pK given size and minimum; −0.010 to −0.04
-pK of MAE beyond the reweighting + size, 1–3 % of the error), nothing at 1 Å, and nothing from
-the population or width of the best or the native basin or from the basin-weighted free
-energies — the population-weighted estimator is worse than the minimum.
+minimum and the ligand size was tested on 2026-10-23 at 1, 2, 3 and 4 Å (§9): **a weak positive
+carried by the number of basins, strongest at 3 Å** (partial ρ −0.18 with pK given size,
+minimum and hit count; −0.026 / −0.044 / −0.053 pK of MAE beyond the reweighting + size on the
+three splits, 2–4 % of the error; 2 Å: −0.010 to −0.024; 1 Å: nothing), and nothing from the
+population or width of the best or the native basin or from the basin-weighted free energies —
+the population-weighted estimator is worse than the minimum at every cutoff.
 
 ## 1. Question and setup
 
@@ -56,7 +57,7 @@ depth (the founder's score) and width (the RMSD spread of the members) — and t
 | Distance | the symmetry-corrected, **in-place** heavy-atom RMSD between every pair of poses of the run (`LigandSymmetry.pairwise_rmsd`; 44,850 pairs per run), the same definition as `rmsd_to_crystal`. Stored as float16 (`rmsd/<set>.h5`) so that other cutoffs or clusterings need no recomputation |
 | Order | the interface delta (`idelta_score`, lower is better): the ranking score of the track and the score behind the affinity headline's "best pose". `--score total` orders by the constraint-free total instead |
 | Clustering | greedy **leader** clustering on the ordered poses: the best pose founds basin 0; every following pose joins the first founder (in score order) within the cutoff, or founds the next basin. The founder is the basin's minimum, so "the minimum defines the basin" |
-| Cutoffs | **1 Å** (the first test of the decision) and **2 Å** (the hit cutoff and the legacy grid's value, the reference), both from the same matrix |
+| Cutoffs | **1 Å** (the first test of the decision) and **2 Å** (the hit cutoff and the legacy grid's value, the reference), both from the same matrix; **3 Å and 4 Å** added on 2026-10-23 by re-clustering the stored matrices (`--from-matrices`, → `basins_c3_4/`, §9.6) |
 | Hit / native | a pose is a hit when its symmetry-corrected `rmsd_to_crystal` ≤ 2 Å; a basin is **native** when its founder is a hit; the **native basin** of a run is the lowest native basin |
 | The test | the basin statistics against pK (S7's to-do: population / width of the best and the native basin, basins within a few REU of the minimum, basin-weighted log-sum-exp estimators = Paper 2's S2 / S3, through the partial-correlation protocol of affinity.md §8.2 and as features of the affinity grid) — `affinity.basin_test`, §9; the go / no-go for step 2b |
 
@@ -159,6 +160,7 @@ All under `data/affinity/basins/` (`--score total` → `basins_total/`):
 | `summary.csv` / `summary.md` | the medians [IQR] and percentages per set × protocol × cutoff (§6) |
 | `config.json` | the call, counts, errors, git hash, elapsed time |
 | `basins.log` | the console output of the run |
+| `../basins_c3_4/` | the same tables (no matrices) re-clustered at 3 and 4 Å from the stored matrices (`--from-matrices`), 475 M |
 
 ## 5. How to run
 
@@ -167,6 +169,7 @@ uv run python -m affinity.basins                                   # three pertu
 uv run python -m affinity.basins --limit 20 --out-dir /tmp/basins  # smoke test
 uv run python -m affinity.basins --score total                     # founders by the constraint-free total
 uv run python -m affinity.basins --cutoffs 1 1.5 2 --no-matrices   # other cutoffs, without the matrix store
+uv run python -m affinity.basins --from-matrices --cutoffs 3 4     # re-cluster the stored run at other cutoffs -> basins_c3_4/ (1 min)
 ```
 
 The full run (three sets, three perturb protocols, two cutoffs, matrices stored) took 29.7 min
@@ -349,6 +352,11 @@ Checks performed on 2026-10-22 (smoke test on four complexes per set) and 2026-1
 - Full run (2026-10-23): the share of runs with a native best basin and the share of runs with a
   hit equal the benchmark's Success@1 and `any_hit` on every set × receptor state (§6.1); all
   35,748 runs clustered, no pose without coordinates, 0 errors.
+- Re-clustering from the stored float16 matrices (`--from-matrices`) at 1 and 2 Å against the
+  stored tables on 9 complexes (54 runs): populations of the best, the largest and the native
+  basin identical; the number of basins identical in 50 runs and one lower in 4 (a pose within
+  the float16 rounding of 0.01 Å of the cutoff changes side, and the renumbering shifts the ids
+  of the later basins: 1.5–1.8 % of the pose labels); widths within 0.0003 Å.
 
 ## 9. The test: the basin statistics against pK (2026-10-23, `affinity.basin_test`)
 
@@ -582,3 +590,126 @@ not better. (ii) The cutoff trend (nothing at 1 Å, a small effect at 2 Å, wher
 have populations) is the argument for the planned extension to 3–4 Å: the stored matrices make
 it a re-clustering plus this test (about 40 minutes). (iii) The number of basins at 2 Å is a
 cheap descriptor that could join the terms in S7's reweighting; its value is small.
+
+### 9.6 Cutoffs 3 and 4 Å (2026-10-23)
+
+The runs were re-clustered at 3 and 4 Å from the stored matrices (`uv run python -m
+affinity.basins --from-matrices --cutoffs 3 4` → `data/affinity/basins_c3_4/`, 1.1 min for the
+35,748 runs; the re-clustering reproduces the stored 1 and 2 Å tables up to a float16 boundary
+effect, §8) and the test was run on them (`--basins-dir data/affinity/basins_c3_4 --cutoffs 3 4`
+→ `data/affinity/basin_test_c3_4/`, `data/figures/affinity/basin_test_c3_4.md`). The native
+flag keeps its definition (founder within 2 Å of the crystal ligand), so at 3–4 Å a hit can join a
+basin whose founder is not a hit and fewer runs have a native basin.
+
+Descriptive statistics per run, PDBbind `apo_relax` · `perturb`, all four cutoffs:
+
+| cutoff (Å) | basins per run | singletons per run | % runs with a singleton best basin | best basin population | best basin width (Å) | largest basin population | % largest = best | % largest native | % runs with a native basin | % native basin not the best (of those) | basins within 5 REU |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 272 [249, 286] | 251 [217, 275] | 41 | 2 [1, 5] | 0.54 | 4 [3, 7] | 29.4 | 41.9 | 88.4 | 40.0 | 25 [7, 60] |
+| 2 | 193 [150, 233] | 141 [96, 192] | 17 | 6 [2, 16] | 1.35 | 12 [7, 21] | 37.2 | 42.4 | 86.3 | 38.5 | 16 [4, 39] |
+| 3 | 105 [73, 139] | 54 [32, 84] | 5 | 20 [8, 41] | 2.17 | 28 [17, 47] | 50.2 | 45.9 | 73.9 | 28.1 | 10 [3, 23] |
+| 4 | 54 [36, 75] | 21 [12, 33] | 1 | 45 [21, 78] | 2.93 | 54 [34, 84] | 63.5 | 49.9 | 64.7 | 18.0 | 7 [2, 14] |
+
+Partial ρ with pK given heavy atoms and `e_min`, `apo_relax` · `perturb`, per cutoff:
+
+| statistic | 1 Å | 2 Å | 3 Å | 4 Å |
+|---|---|---|---|---|
+| n_basins | -0.055 | -0.119 | -0.178 | -0.172 |
+| n_singletons | -0.063 | -0.134 | -0.171 | -0.135 |
+| n_eff | -0.055 | -0.132 | -0.188 | -0.179 |
+| n_basins_within5 | -0.073 | -0.096 | -0.111 | -0.104 |
+| best_population | 0.008 | 0.059 | 0.090 | 0.089 |
+| best_width_mean | -0.006 | 0.057 | -0.000 | -0.042 |
+| largest_population | 0.041 | 0.075 | 0.092 | 0.099 |
+| S_basin_kT3 | 0.050 | 0.081 | 0.098 | 0.089 |
+| S_pop_kT3 | 0.035 | -0.010 | -0.061 | -0.080 |
+| S_width_kT3 | 0.044 | 0.060 | 0.088 | 0.089 |
+| native_population | 0.009 | 0.026 | 0.038 | 0.049 |
+| native_gap | -0.056 | -0.052 | -0.013 | 0.013 |
+| native_basin | -0.079 | -0.078 | -0.074 | -0.069 |
+
+The number of basins on the three pools, partial ρ given heavy atoms, `e_min` and `n_hits`:
+
+| pool (n_basins, partial ρ given heavy, e_min, n_hits) | 1 Å | 2 Å | 3 Å | 4 Å |
+|---|---|---|---|---|
+| apo_relax_docking_perturb | -0.024 | -0.129 | -0.172 | -0.161 |
+| crystal_docking_perturb | -0.040 | -0.149 | -0.188 | -0.170 |
+| relax_docking_perturb | -0.051 | -0.157 | -0.184 | -0.170 |
+
+ΔMAE beyond the reweighting + size (l1, test complexes, paired bootstrap), and the LSE estimators
+calibrated alone against the calibrated minimum:
+
+| split | pool | cutoff (Å) | n | reweighted + size (MAE) | + number of basins | + basin group | ORACLE + native-basin statistics | LSE over basins alone vs unmodified | S3 (width) alone vs unmodified | S2 (population) alone vs unmodified |
+|---|---|---|---|---|---|---|---|---|---|---|
+| lppdbbind | `apo_relax_docking_perturb` | 1 | 1874 | 1.448 | +0.000 [+0.000, +0.000] | +0.012 [+0.002, +0.021] | -0.001 [-0.004, +0.002] | -0.008 [-0.030, +0.013] | +0.004 [-0.019, +0.026] | +0.025 [+0.005, +0.045] |
+| lppdbbind | `apo_relax_docking_perturb` | 2 | 1874 | 1.448 | -0.010 [-0.016, -0.004] | -0.016 [-0.026, -0.006] | +0.004 [+0.002, +0.006] | -0.023 [-0.045, -0.002] | -0.017 [-0.039, +0.005] | +0.028 [+0.007, +0.048] |
+| lppdbbind | `apo_relax_docking_perturb` | 3 | 1874 | 1.448 | -0.026 [-0.035, -0.017] | -0.015 [-0.027, -0.003] | +0.005 [-0.001, +0.011] | -0.029 [-0.051, -0.007] | -0.029 [-0.052, -0.007] | +0.029 [+0.010, +0.048] |
+| lppdbbind | `apo_relax_docking_perturb` | 4 | 1874 | 1.448 | -0.024 [-0.033, -0.016] | -0.010 [-0.021, +0.002] | +0.006 [-0.002, +0.014] | -0.037 [-0.057, -0.017] | -0.037 [-0.057, -0.016] | +0.027 [+0.011, +0.043] |
+| lppdbbind | `crystal_docking_perturb` | 1 | 1874 | 1.457 | -0.002 [-0.003, -0.001] | -0.008 [-0.018, +0.001] | +0.003 [-0.004, +0.009] | -0.014 [-0.035, +0.006] | -0.008 [-0.031, +0.014] | +0.024 [+0.006, +0.042] |
+| lppdbbind | `crystal_docking_perturb` | 2 | 1874 | 1.457 | -0.013 [-0.021, -0.006] | -0.025 [-0.036, -0.014] | +0.008 [+0.001, +0.017] | -0.029 [-0.049, -0.009] | -0.024 [-0.045, -0.003] | +0.027 [+0.008, +0.046] |
+| lppdbbind | `crystal_docking_perturb` | 3 | 1874 | 1.457 | -0.023 [-0.034, -0.013] | -0.002 [-0.015, +0.011] | +0.008 [+0.001, +0.015] | -0.029 [-0.049, -0.010] | -0.028 [-0.048, -0.007] | +0.030 [+0.013, +0.048] |
+| lppdbbind | `crystal_docking_perturb` | 4 | 1874 | 1.457 | -0.015 [-0.025, -0.006] | +0.011 [-0.003, +0.023] | +0.008 [-0.001, +0.016] | -0.037 [-0.054, -0.020] | -0.038 [-0.056, -0.019] | +0.025 [+0.009, +0.040] |
+| lppdbbind | `relax_docking_perturb` | 1 | 1874 | 1.448 | -0.000 [-0.001, +0.001] | -0.004 [-0.012, +0.004] | +0.004 [-0.001, +0.008] | -0.011 [-0.032, +0.008] | -0.000 [-0.023, +0.022] | +0.023 [+0.005, +0.042] |
+| lppdbbind | `relax_docking_perturb` | 2 | 1874 | 1.448 | -0.010 [-0.016, -0.004] | -0.031 [-0.041, -0.020] | +0.006 [+0.001, +0.012] | -0.025 [-0.045, -0.006] | -0.020 [-0.041, +0.000] | +0.024 [+0.005, +0.043] |
+| lppdbbind | `relax_docking_perturb` | 3 | 1874 | 1.448 | -0.022 [-0.030, -0.013] | -0.014 [-0.025, -0.002] | +0.009 [+0.003, +0.015] | -0.030 [-0.047, -0.012] | -0.026 [-0.045, -0.007] | +0.029 [+0.012, +0.046] |
+| lppdbbind | `relax_docking_perturb` | 4 | 1874 | 1.448 | -0.022 [-0.030, -0.014] | -0.001 [-0.012, +0.010] | +0.006 [-0.000, +0.012] | -0.034 [-0.049, -0.019] | -0.031 [-0.047, -0.014] | +0.029 [+0.015, +0.043] |
+| hac | `apo_relax_docking_perturb` | 1 | 271 | 1.370 | -0.002 [-0.008, +0.003] | +0.011 [-0.010, +0.032] | +0.001 [-0.011, +0.012] | +0.110 [+0.053, +0.166] | +0.122 [+0.063, +0.180] | +0.144 [+0.095, +0.191] |
+| hac | `apo_relax_docking_perturb` | 2 | 271 | 1.370 | -0.022 [-0.040, -0.004] | -0.032 [-0.058, -0.006] | -0.006 [-0.014, +0.002] | +0.076 [+0.018, +0.131] | +0.085 [+0.027, +0.142] | +0.141 [+0.094, +0.187] |
+| hac | `apo_relax_docking_perturb` | 3 | 271 | 1.370 | -0.044 [-0.066, -0.024] | -0.034 [-0.061, -0.007] | -0.006 [-0.019, +0.007] | +0.051 [-0.004, +0.104] | +0.049 [-0.005, +0.104] | +0.122 [+0.078, +0.167] |
+| hac | `apo_relax_docking_perturb` | 4 | 271 | 1.370 | -0.036 [-0.058, -0.014] | -0.025 [-0.051, +0.000] | -0.011 [-0.027, +0.005] | +0.025 [-0.023, +0.072] | +0.024 [-0.026, +0.074] | +0.101 [+0.063, +0.142] |
+| hac | `crystal_docking_perturb` | 1 | 271 | 1.385 | +0.000 [-0.003, +0.003] | +0.005 [-0.021, +0.033] | -0.001 [-0.017, +0.015] | +0.079 [+0.023, +0.136] | +0.100 [+0.041, +0.161] | +0.097 [+0.054, +0.145] |
+| hac | `crystal_docking_perturb` | 2 | 271 | 1.385 | -0.018 [-0.036, +0.001] | -0.025 [-0.054, +0.005] | -0.002 [-0.009, +0.006] | +0.049 [-0.006, +0.104] | +0.068 [+0.010, +0.124] | +0.090 [+0.046, +0.135] |
+| hac | `crystal_docking_perturb` | 3 | 271 | 1.385 | -0.040 [-0.065, -0.015] | -0.027 [-0.056, -0.000] | -0.007 [-0.022, +0.009] | +0.031 [-0.020, +0.081] | +0.040 [-0.013, +0.092] | +0.077 [+0.038, +0.118] |
+| hac | `crystal_docking_perturb` | 4 | 271 | 1.385 | -0.026 [-0.050, -0.002] | -0.021 [-0.050, +0.006] | -0.014 [-0.029, +0.002] | +0.021 [-0.022, +0.063] | +0.027 [-0.018, +0.073] | +0.061 [+0.027, +0.097] |
+| hac | `relax_docking_perturb` | 1 | 271 | 1.368 | +0.000 [-0.007, +0.008] | +0.001 [-0.024, +0.025] | -0.001 [-0.011, +0.009] | +0.091 [+0.035, +0.145] | +0.115 [+0.053, +0.176] | +0.105 [+0.059, +0.147] |
+| hac | `relax_docking_perturb` | 2 | 271 | 1.368 | -0.017 [-0.036, +0.003] | -0.030 [-0.061, +0.003] | +0.000 [-0.012, +0.013] | +0.061 [+0.006, +0.115] | +0.073 [+0.014, +0.130] | +0.095 [+0.051, +0.137] |
+| hac | `relax_docking_perturb` | 3 | 271 | 1.368 | -0.044 [-0.066, -0.021] | -0.038 [-0.067, -0.009] | -0.004 [-0.016, +0.009] | +0.039 [-0.009, +0.087] | +0.043 [-0.007, +0.094] | +0.078 [+0.039, +0.119] |
+| hac | `relax_docking_perturb` | 4 | 271 | 1.368 | -0.026 [-0.047, -0.004] | -0.026 [-0.053, +0.002] | -0.010 [-0.023, +0.004] | +0.017 [-0.023, +0.057] | +0.023 [-0.020, +0.067] | +0.062 [+0.027, +0.100] |
+| cleansplit | `apo_relax_docking_perturb` | 1 | 151 | 1.454 | -0.003 [-0.024, +0.020] | +0.019 [-0.021, +0.058] | +0.012 [-0.007, +0.031] | +0.035 [-0.036, +0.105] | +0.043 [-0.032, +0.116] | +0.102 [+0.045, +0.164] |
+| cleansplit | `apo_relax_docking_perturb` | 2 | 151 | 1.454 | -0.024 [-0.052, +0.005] | -0.039 [-0.075, -0.001] | +0.009 [-0.009, +0.029] | -0.020 [-0.093, +0.048] | -0.008 [-0.084, +0.066] | +0.118 [+0.055, +0.184] |
+| cleansplit | `apo_relax_docking_perturb` | 3 | 151 | 1.456 | -0.053 [-0.084, -0.023] | -0.054 [-0.094, -0.011] | +0.005 [-0.016, +0.027] | -0.031 [-0.099, +0.036] | -0.038 [-0.109, +0.031] | +0.105 [+0.045, +0.167] |
+| cleansplit | `apo_relax_docking_perturb` | 4 | 151 | 1.456 | -0.049 [-0.087, -0.011] | -0.047 [-0.086, -0.008] | -0.011 [-0.036, +0.014] | -0.036 [-0.097, +0.024] | -0.045 [-0.108, +0.018] | +0.090 [+0.040, +0.144] |
+| cleansplit | `crystal_docking_perturb` | 1 | 151 | 1.447 | +0.000 [-0.015, +0.018] | +0.019 [-0.021, +0.061] | +0.008 [-0.009, +0.026] | +0.013 [-0.054, +0.080] | +0.028 [-0.046, +0.102] | +0.067 [+0.011, +0.124] |
+| cleansplit | `crystal_docking_perturb` | 2 | 151 | 1.447 | -0.015 [-0.040, +0.016] | +0.005 [-0.033, +0.047] | +0.004 [-0.011, +0.021] | -0.021 [-0.084, +0.045] | +0.003 [-0.065, +0.071] | +0.084 [+0.023, +0.142] |
+| cleansplit | `crystal_docking_perturb` | 3 | 151 | 1.449 | -0.036 [-0.068, -0.004] | -0.022 [-0.058, +0.015] | +0.003 [-0.018, +0.025] | -0.025 [-0.087, +0.037] | -0.018 [-0.084, +0.046] | +0.078 [+0.026, +0.134] |
+| cleansplit | `crystal_docking_perturb` | 4 | 151 | 1.449 | -0.038 [-0.073, -0.003] | -0.021 [-0.059, +0.018] | -0.008 [-0.032, +0.016] | -0.014 [-0.070, +0.042] | -0.012 [-0.070, +0.047] | +0.064 [+0.017, +0.116] |
+| cleansplit | `relax_docking_perturb` | 1 | 151 | 1.431 | +0.004 [-0.015, +0.026] | +0.023 [-0.016, +0.062] | +0.012 [-0.001, +0.025] | +0.043 [-0.027, +0.109] | +0.061 [-0.014, +0.134] | +0.078 [+0.020, +0.134] |
+| cleansplit | `relax_docking_perturb` | 2 | 151 | 1.431 | -0.009 [-0.036, +0.022] | -0.013 [-0.051, +0.027] | +0.008 [-0.013, +0.029] | +0.002 [-0.065, +0.065] | +0.017 [-0.056, +0.086] | +0.088 [+0.027, +0.149] |
+| cleansplit | `relax_docking_perturb` | 3 | 151 | 1.431 | -0.037 [-0.065, -0.007] | -0.026 [-0.059, +0.010] | -0.005 [-0.023, +0.014] | -0.005 [-0.063, +0.051] | -0.001 [-0.062, +0.059] | +0.080 [+0.024, +0.139] |
+| cleansplit | `relax_docking_perturb` | 4 | 151 | 1.431 | -0.037 [-0.067, -0.006] | -0.023 [-0.056, +0.011] | -0.012 [-0.033, +0.011] | -0.014 [-0.064, +0.036] | -0.010 [-0.062, +0.042] | +0.060 [+0.011, +0.115] |
+
+Pearson r of the l2 fits and the conformal certified share, `apo_relax` · `perturb`:
+
+| split | cutoff (Å) | reweighted + size | + number of basins | + basin group | certified ≥ pK 5 (conformal, l2): reweighted + size / + number of basins |
+|---|---|---|---|---|---|
+| lppdbbind | 1 | 0.426 | 0.426 | 0.410 | 14.2 / 14.2 % |
+| lppdbbind | 2 | 0.426 | 0.428 | 0.431 | 14.2 / 13.7 % |
+| lppdbbind | 3 | 0.426 | 0.441 | 0.431 | 14.2 / 14.0 % |
+| lppdbbind | 4 | 0.426 | 0.441 | 0.427 | 14.2 / 14.7 % |
+| hac | 1 | 0.629 | 0.627 | 0.629 | 5.9 / 4.8 % |
+| hac | 2 | 0.629 | 0.643 | 0.655 | 5.9 / 5.2 % |
+| hac | 3 | 0.629 | 0.661 | 0.659 | 5.9 / 6.3 % |
+| hac | 4 | 0.629 | 0.656 | 0.654 | 5.9 / 7.4 % |
+| cleansplit | 1 | 0.652 | 0.649 | 0.646 | 7.9 / 6.6 % |
+| cleansplit | 2 | 0.652 | 0.661 | 0.675 | 7.9 / 6.6 % |
+| cleansplit | 3 | 0.651 | 0.677 | 0.674 | 7.3 / 10.6 % |
+| cleansplit | 4 | 0.651 | 0.675 | 0.673 | 7.3 / 9.9 % |
+
+**Reading.** The number of basins is the signal at every cutoff where basins exist, and it is
+strongest at 3 Å: partial ρ −0.17 to −0.19 given size, minimum and hit count on all three pools
+(2 Å: −0.13 to −0.16; 4 Å: −0.16 to −0.17; 1 Å: ≤ 0.05), and added to the reweighting + size it
+lowers the MAE by 0.026 [0.017, 0.035] pK on LP-PDBBind, 0.044 [0.024, 0.066] on the CASF core
+and 0.053 [0.023, 0.084] on CleanSplit (4 Å: 0.024 / 0.036 / 0.049; 2 Å: 0.010 / 0.022 /
+0.024), with Pearson r up by 0.015 (LP-PDBBind) to 0.032 (CASF core). The full basin group adds
+less than the count alone at 3–4 Å (−0.015 / −0.034 / −0.054 at 3 Å): the other statistics are
+noise that the l1 fit has to average out. The unweighted log-sum-exp over the distinct minima
+calibrated alone improves on the calibrated minimum on LP-PDBBind by 0.029 (3 Å) and 0.037
+(4 Å) [−0.057, −0.017] — a soft count of the low-lying minima — but is worse than the minimum on
+the CASF core and null on CleanSplit; the width-weighted S3 behaves the same; the
+population-weighted S2 is worse than the minimum at every cutoff on every split (+0.03 to
++0.14). The oracle native-basin statistics are null at every cutoff (−0.014 to +0.012), the
+best basin's population and width stay within ±0.09 of partial ρ, and the conformal certified
+share does not improve (12–14 % against 14 % for the reweighting + size on LP-PDBBind). So the
+cutoff extension sharpens the one finding without changing its nature: a less fragmented run at
+matched size, minimum and terms belongs to a stronger binder, worth 2–4 % of the MAE at 3 Å,
+and nothing in the population, width or native-basin picture carries affinity information.
