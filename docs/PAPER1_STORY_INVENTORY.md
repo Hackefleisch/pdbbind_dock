@@ -628,6 +628,27 @@ resists → baseline affinity correlation → outlook (Paper 2).*
     energy function. The filtered mean over the near-native ensemble of the std runs reaching
     0.47 against 0.45 for the best pose (all complexes, no split, Pearson r) is the only hint in
     the data so far.
+  - **Threshold classifiers = the fourth predictor family (2026-10-23, `affinity.ordinal`,
+    [affinity.md](affinity.md) §9).** One logistic classifier per threshold t = 3 … 10 predicting
+    P(pK ≥ t) from the same features; the monotone probabilities form a predictive distribution per
+    complex whose median is the point prediction (MAE, scatter, paired bootstrap as for every other
+    predictor) and whose 5th percentile is a probabilistic 95 % lower bound; free slopes per
+    threshold (Frank–Hall) against the proportional-odds model (shared slope); the test AUC per
+    threshold shows where the energy discriminates. Result (median of the distribution vs the
+    reweighting + size, MAE): LP-PDBBind 1.433 vs 1.448 (−0.015 [−0.023, −0.007]), CASF core 1.356
+    vs 1.370, CleanSplit 1.412 vs 1.454 (−0.042), CASF core outside LP-PDBBind train 1.363 vs
+    1.429 (−0.066); Pearson r unchanged; the non-linear link alone and threshold-specific weights
+    add nothing (ablations), the gain is the ordinal likelihood's direction. AUC per threshold on
+    LP-PDBBind 0.87 (pK 3) → 0.64 (pK 7) → 0.67 (pK 10): the energy separates weak from very weak
+    binders and little else. With the 3 Å basin count as an eighth feature: 1.424 / 1.308 / 1.365
+    on the three splits (−0.024 / −0.062 / −0.089 to the reweighting + size; the ordinal fit and the
+    count stack). The probabilistic bound over-covers (95–98 %) and certifies fewer complexes than
+    the conformal one on LP-PDBBind, more on the small splits. Tables in affinity.md §9.
+  - **Assay series without structures (idea 2026-10-23, Appendix B run E extension):** PubChem /
+    ChEMBL series give a wide affinity span and non-binders but no crystal structures; docking
+    will pose every ligand plausibly, so the test is enrichment of binders over non-binders from
+    docking statistics alone (screening campaigns show it exists). A strong zero class for the
+    weak end, and a demonstration that Track 3 can deliver value without the correct pose.
   - Literature `[CITE]`: the CASF-2016 scoring-power numbers of classical functions for the
     CASF-core comparison.
 
@@ -996,7 +1017,7 @@ only items that require new cluster runs. A and B are shared with Paper 2 (= C3 
 | **B** | **True apo receptors** for targets with an apo PDB entry | S8 question 2 (pocket recovery from an unbound structure) | Medium | Requires an apo↔holo matching step `[TODO]`; without it, that question must be reworded |
 | **C** | **Run the PoseBusters validity suite** on the current poses | S4 corrected PB-valid ranking after the RDKit/kekulé fix | **High** | Analysis-level compute only, no docking |
 | **D** | Optional: **more samples on a subset** (e.g. 1,000 poses for a few hundred complexes) | S1 saturation check — does the success-vs-N curve flatten before 300? | Low | The analytic success-vs-N of §1 may already answer it |
-| **E** | **Ligand-series docking on external affinity sets** — every ligand of a congeneric series docked into the series' reference receptor (perturb protocol; no crystal conformer for ligands without a structure) | S7: does the affinity signal of the interface delta survive outside PDBbind's one-binder-per-pocket regime, against the ligand-size baseline; easy / medium / hard by target and ligand overlap with the training corpus | Medium | Added 2026-10-22; dataset choice and target-similarity assignment `[TODO]` before any docking |
+| **E** | **Ligand-series docking on external affinity sets** — every ligand of a congeneric series docked into the series' reference receptor (perturb protocol; no crystal conformer for ligands without a structure) | S7: does the affinity signal of the interface delta survive outside PDBbind's one-binder-per-pocket regime, against the ligand-size baseline; easy / medium / hard by target and ligand overlap with the training corpus | Medium | Added 2026-10-22; dataset choice and target-similarity assignment `[TODO]` before any docking. **Extension (2026-10-23): assay series without crystal structures** (e.g. PubChem bioassays, ChEMBL series): a wide affinity span *and* measured non-binders, docked into one receptor structure per target. Docking will produce a plausible-looking pose for every ligand, binder or not, so the question becomes whether the docking statistics (score, basins, the threshold classifiers of S7) still enrich binders over non-binders — screening campaigns say they do. Two gains: the affinity span is enriched at both ends and a strong zero class trains the weak end; and the absence of crystal structures is itself the point — if it works, affinity / binder identification comes from docking statistics alone, so Track 3 does not need the correct pose to deliver value. See A.3 step 3. |
 
 **Run A as the catchment experiment (added 2026-10-22).** Run A is not the perturb protocol with
 more poses: its starts are drawn independently of the crystal placement (uniform in the pocket

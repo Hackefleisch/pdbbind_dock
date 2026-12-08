@@ -10,6 +10,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import thesis_colors as C
+C_ = C
 from matplotlib.lines import Line2D
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -275,6 +276,101 @@ def p3c_failure_margin():
     save(fig, "p3c_top1_failure_margin.png")
 
 
+def _decoy_contributions():
+    """Top-1 failures of apo_relax · perturb (PDBbind, complete runs with a hit): the weighted contribution of every
+    interface term to the margin by which the best-scored (wrong) pose beats the best correct pose of the run."""
+    import pyarrow.parquet as pq
+    from ranking.data import FEATURE_COLS, rosetta_weights
+    d = pq.read_table(ROOT / "data/docking_stats/pdbbind_full/docked.parquet", columns=["pdb", "idelta_score", "rmsd_to_crystal"] + FEATURE_COLS,
+                      filters=[("protocol", "=", HP)]).to_pandas()
+    cx = pd.read_parquet(ROOT / "data/docking_stats/pdbbind_full/complexes.parquet", columns=["pdb", "complete"])
+    d = d[d["pdb"].isin(cx.loc[cx["complete"].eq(True), "pdb"])]
+    win = d.loc[d.groupby("pdb")["idelta_score"].idxmin()].set_index("pdb")
+    hits = d[d["rmsd_to_crystal"] <= 2]
+    best = hits.loc[hits.groupby("pdb")["idelta_score"].idxmin()].set_index("pdb")
+    f = win.join(best, rsuffix="_hit", how="inner")
+    f = f[f["rmsd_to_crystal"] > 2]
+    contrib = (f[FEATURE_COLS].to_numpy() - f[[c + "_hit" for c in FEATURE_COLS]].to_numpy()) * rosetta_weights()
+    return contrib, [c.replace("raw_delta_", "") for c in FEATURE_COLS]
+
+
+TERM_LABELS = {"fa_atr": "attraction (fa_atr)", "fa_rep": "repulsion (fa_rep)", "fa_sol": "solvation (fa_sol)", "fa_elec": "electrostatics (fa_elec)",
+               "fa_pair": "pair potential (fa_pair)", "hbond_bb_sc": "H-bond backbone (hbond_bb_sc)", "hbond_sc": "H-bond side chain (hbond_sc)"}
+
+
+def p3e_term_balance():
+    """Per term: share of the failures in which the term favours the wrong pose against the share in which it favours the correct one."""
+    C, terms = _decoy_contributions()
+    fig, ax = plt.subplots(figsize=(11, 6.2))
+    y = np.arange(len(terms))[::-1]
+    for yi, j in zip(y, range(len(terms))):
+        c = C[:, j]
+        neg, pos = 100 * (c < -1e-9).mean(), 100 * (c > 1e-9).mean()
+        ax.barh(yi, -neg, color=C_.BURGUNDY, height=0.6)
+        ax.barh(yi, pos, color=C_.BLUE, height=0.6)
+        ax.text(-neg - 1.5, yi, f"{neg:.0f} %", ha="right", va="center", fontsize=15, color=C_.INK)
+        ax.text(pos + 1.5, yi, f"{pos:.0f} %", ha="left", va="center", fontsize=15, color=C_.INK)
+    ax.axvline(0, color=C_.INK2, linewidth=1.2)
+    ax.set_yticks(y)
+    ax.set_yticklabels([TERM_LABELS[t] for t in terms])
+    ax.set_xlim(-95, 95)
+    ax.set_xticks([-80, -60, -40, -20, 0, 20, 40, 60, 80])
+    ax.set_xticklabels(["80", "60", "40", "20", "0", "20", "40", "60", "80"])
+    ax.set_xlabel(f"% of the {len(C):,} Top-1 failures")
+    ax.legend(handles=[matplotlib.patches.Patch(color=C_.BURGUNDY, label="term favours the wrong pose"), matplotlib.patches.Patch(color=C_.BLUE, label="term favours the correct pose")],
+              loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2)
+    grid(ax, "x")
+    save(fig, "p3e_decoy_term_balance.png")
+
+
+def p3f_decoy_archetypes(k: int = 4):
+    """k-means archetypes of the per-term contributions: the main ways a wrong pose wins."""
+    from sklearn.cluster import KMeans
+    C, terms = _decoy_contributions()
+    Z = C / C.std(0)
+    km = KMeans(k, n_init=10, random_state=0).fit(Z)
+    order = np.argsort(-np.bincount(km.labels_))
+    fig, axes = plt.subplots(1, k, figsize=(4.2 * k, 6.2), sharey=True)
+    y = np.arange(len(terms))[::-1]
+    for ax, c in zip(axes, order):
+        m = km.labels_ == c
+        med = np.median(C[m], axis=0)
+        ax.barh(y, med, color=[C_.BURGUNDY if v < 0 else C_.BLUE for v in med], height=0.6)
+        ax.axvline(0, color=C_.INK2, linewidth=1.2)
+        ax.set_xlim(-5.5, 5.5)
+        ax.set_xticks([-4, -2, 0, 2, 4])
+        ax.text(0.5, 1.02, f"{100 * m.mean():.0f} % of failures", transform=ax.transAxes, ha="center", va="bottom", fontsize=16, color=C_.INK)
+        grid(ax, "x")
+    axes[0].set_yticks(y)
+    axes[0].set_yticklabels([TERM_LABELS[t] for t in terms])
+    fig.text(0.5, -0.01, "median contribution of the term to the wrong pose's margin (REU)\nnegative = favours the wrong pose, positive = favours the correct pose", ha="center", va="top", fontsize=16, color=C_.INK)
+    fig.subplots_adjust(wspace=0.12)
+    save(fig, "p3f_decoy_archetypes.png")
+
+
+def p3g_atr_vs_sol():
+    """The two dominant terms against each other: the trade-off that no weighting resolves."""
+    C, terms = _decoy_contributions()
+    ia, isol = terms.index("fa_atr"), terms.index("fa_sol")
+    x, yv = np.clip(C[:, ia], -12, 12), np.clip(C[:, isol], -12, 12)
+    fig, ax = plt.subplots(figsize=(8.5, 8))
+    hb = ax.hexbin(x, yv, gridsize=34, cmap="thesis_seq", mincnt=1, linewidths=0.2, edgecolors="white", extent=(-12, 12, -12, 12))
+    ax.axhline(0, color=C_.INK2, linewidth=1.2)
+    ax.axvline(0, color=C_.INK2, linewidth=1.2)
+    ax.plot([-12, 12], [12, -12], color=C_.RULE, linewidth=1.2)
+    ax.text(-11.5, -11.4, "more contacts,\nless desolvation", fontsize=13, color=C_.INK2, va="bottom", ha="left")
+    ax.text(11.5, -11.4, "fewer contacts,\nmuch less desolvation", fontsize=13, color=C_.INK2, va="bottom", ha="right")
+    ax.text(-11.5, 11.4, "more contacts,\nmore desolvation", fontsize=13, color=C_.INK2, va="top", ha="left")
+    ax.text(11.5, 11.4, "wrong pose relative\nto the correct pose:", fontsize=13, color=C_.INK2, va="top", ha="right")
+    ax.set_xlabel("attraction: wrong minus correct pose (REU)")
+    ax.set_ylabel("solvation: wrong minus correct pose (REU)")
+    ax.set_aspect("equal")
+    cb = fig.colorbar(hb, ax=ax, pad=0.02, shrink=0.8)
+    cb.set_label(f"Top-1 failures (n = {len(C):,})")
+    cb.outline.set_visible(False)
+    save(fig, "p3g_decoy_attraction_vs_solvation.png")
+
+
 def p3d_weights():
     defaults = json.loads((ROOT / "docking_analysis/scfx_weights.json").read_text())
     learned = dict(l.split() for l in (ROOT / "data/ranking/reweight_rosetta_lppdbbind/weights.wts").read_text().strip().splitlines())
@@ -397,6 +493,60 @@ def p4c_affinity_weights():
     save(fig, "p4c_affinity_weights.png")
 
 
+def p4f_ordinal_auc():
+    """Can the score tell classes of binders apart? Test AUC of 'pK >= t' per threshold on LP-PDBBind: the raw
+    interface delta and the raw heavy-atom count (no fit) against the threshold classifiers on the terms + size
+    (+ the 3 A basin count)."""
+    from sklearn.metrics import roc_auc_score
+    a = pd.read_csv(ROOT / "data/affinity/ordinal/auc.csv")
+    a = a[(a["split"] == "lppdbbind") & (a["eval_set"] == "test") & (a["family"] == "free")]
+    pr = pd.read_parquet(ROOT / "data/affinity/ordinal/predictions.parquet")
+    pr = pr[(pr["split"] == "lppdbbind") & (pr["eval_set"] == "test")]
+    th = sorted(a["threshold"].unique())
+    raw = {"idelta": [roc_auc_score(pr["pk"] >= t, -pr["idelta_score"]) for t in th], "size": [roc_auc_score(pr["pk"] >= t, pr["ligand_n_heavy"]) for t in th]}
+    fig, ax = plt.subplots(figsize=(10, 6.5))
+    for fs, col, lab, ls in (("terms_size_basins", C_.BLUE, "classifiers: reweighted terms + size + basin count (3 Å)", "-"),
+                             ("terms_size", C_.BLUE_L, "classifiers: reweighted terms + size", "-")):
+        t = a[a["features"] == fs].sort_values("threshold")
+        ax.plot(t["threshold"], t["auc"], color=col, marker="o", markersize=9, markeredgecolor="white", markeredgewidth=2, label=lab, linestyle=ls)
+    ax.plot(th, raw["size"], color=C_.BURGUNDY, marker="o", markersize=9, markeredgecolor="white", markeredgewidth=2, label="heavy-atom count as is (no fit)")
+    ax.plot(th, raw["idelta"], color=C_.GRAY, marker="o", markersize=9, markeredgecolor="white", markeredgewidth=2, label="Rosetta interface delta as is (no fit)")
+    ax.axhline(0.5, color=C_.RULE, linewidth=1.2)
+    ax.text(10.1, 0.505, "chance", fontsize=13, color=C_.INK2, va="bottom", ha="right")
+    ax.set_xlabel("pK threshold t (classes: pK ≥ t against the rest)")
+    ax.set_ylabel("AUC on the LP-PDBBind test complexes")
+    ax.set_xticks(range(3, 11))
+    ax.set_ylim(0.45, 1.0)
+    ax.legend(loc="upper right", fontsize=14)
+    grid(ax, "y")
+    save(fig, "p4f_ordinal_auc.png")
+
+
+def p4b_scatter_ordinal():
+    p = pd.read_parquet(ROOT / "data/affinity/ordinal/predictions.parquet")
+    p = p[(p["split"] == "lppdbbind") & (p["eval_set"] == "test")]
+    x, yv = p["pk"].to_numpy(float), p["median_free:terms_size"].to_numpy(float)
+    print(f"p4b ordinal: slope {np.polyfit(x, yv, 1)[0]:.2f}, MAE {np.abs(yv - x).mean():.2f}")
+    fig, ax = plt.subplots(figsize=(8.5, 8))
+    hb = ax.hexbin(x, yv, gridsize=30, cmap="thesis_seq", mincnt=1, linewidths=0.2, edgecolors="white", extent=(1, 13, 1, 13), vmin=0, vmax=32)
+    ax.plot([1, 13], [1, 13], color=C_.INK2, linewidth=1.5)
+    a, b = np.polyfit(x, yv, 1)
+    xx = np.array([x.min(), x.max()])
+    ax.plot(xx, a * xx + b, color=C_.BURGUNDY, linewidth=2.5)
+    ax.text(0.03, 0.93, f"slope of prediction on label: {a:.2f}", transform=ax.transAxes, fontsize=15, color=C_.INK2)
+    ax.set_xlim(1, 13)
+    ax.set_ylim(1, 13)
+    ax.set_xticks(range(2, 13, 2))
+    ax.set_yticks(range(2, 13, 2))
+    ax.set_xlabel("experimental pK")
+    ax.set_ylabel("predicted pK\n(threshold classifiers, median)")
+    ax.set_aspect("equal")
+    cb = fig.colorbar(hb, ax=ax, pad=0.02, shrink=0.8)
+    cb.set_label("complexes")
+    cb.outline.set_visible(False)
+    save(fig, "p4b_scatter_ordinal.png")
+
+
 def p4d_basin_count_effect():
     g = pd.concat([pd.read_csv(ROOT / "data/affinity/basin_test/grid_results.csv"), pd.read_csv(ROOT / "data/affinity/basin_test_c3_4/grid_results.csv")], ignore_index=True)
     g = g[(g["pool"] == HP) & (g["eval_set"] == "test") & (g["loss"] == "l1") & (g["predictor"] == "reweight_size_nbasins")]
@@ -442,7 +592,8 @@ def p4e_fragmentation():
 if __name__ == "__main__":
     for fn in (p1a_funnel, p1b_labels, p2a_sampling_vs_ranking, p2b_success_vs_n, p2c_success_at_k,
                p3a_approaches, p3b_oracle, p3c_failure_margin, p3c_decoys_hexbin, p3d_weights,
-               p4a_mae, p4c_affinity_weights, p4c_certified, p4d_basin_count_effect, p4e_fragmentation):
+               p3e_term_balance, p3f_decoy_archetypes, p3g_atr_vs_sol,
+               p4a_mae, p4c_affinity_weights, p4c_certified, p4d_basin_count_effect, p4e_fragmentation, p4f_ordinal_auc, p4b_scatter_ordinal):
         fn()
     p4b_scatter("unmodified", "p4b_scatter_unmodified.png", "predicted pK (interface delta, calibrated)")
     p4b_scatter("reweight", "p4b_scatter_reweighted.png", "predicted pK (reweighted interface terms)")

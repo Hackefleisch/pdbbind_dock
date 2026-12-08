@@ -239,6 +239,7 @@ uv run python -m affinity.diagnostics           # regression-to-the-mean and pos
 uv run python -m affinity.basins                # basins of every perturb run (pairwise ligand RMSD + leader clustering), ~30 min
 uv run python -m affinity.basins --from-matrices --cutoffs 3 4   # re-cluster the stored run at other cutoffs, 1 min
 uv run python -m affinity.basin_test            # the basin statistics against pK (partial correlations + the affinity grid), 2 min
+uv run python -m affinity.ordinal               # threshold classifiers P(pK >= t): distribution median, probabilistic lower bound, AUC per threshold, 3 min
 ```
 
 Outputs: `data/affinity/` (feature cache, `results.csv`, weights, per-complex predictions) and

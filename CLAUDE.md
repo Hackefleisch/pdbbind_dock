@@ -57,6 +57,7 @@ affinity/                Track 3 — score vs. affinity (S7): the interface delt
   diagnostics.py         regression-to-the-mean table + pose-energy-distribution statistics vs pK -> data/figures/affinity/diagnostics.md
   basins.py              A.3 step 2a: pairwise ligand RMSD + leader clustering per docking run -> data/affinity/basins/
   basin_test.py          A.3 step 2a test: basin statistics vs pK (partial correlations + affinity grid) -> data/affinity/basin_test/
+  ordinal.py             threshold classifiers P(pK >= t), t = 3..10: distribution median, probabilistic lower bound, AUC per threshold -> data/affinity/ordinal/
 scripts/                 run_*.slurm, filter_pdbbind.py, h5_size.py
 docs/                    methods-level documentation and the paper planning documents
 data/                    ALL inputs, docking outputs, caches, figures — git-ignored
@@ -251,6 +252,19 @@ test complexes, l1 fits.
   −0.026 / −0.044 / −0.053 pK beyond the reweighting + size on the three splits), nothing at 1 Å;
   population, width, native basin and the basin-weighted LSE estimators null at every cutoff
   (population-weighted worse than the minimum). Open: the go / no-go for step 2b.
+- `ordinal.py` — **the fourth predictor family** (2026-10-23, [docs/affinity.md](docs/affinity.md)
+  §9): one L2-logistic classifier per threshold t = 3 … 10 predicting P(pK ≥ t) from the same
+  features (terms + size headline; terms, size, interface delta as ablations; terms + size + the
+  3 Å basin count of `affinity.basin_test` when its feature file exists), probabilities made
+  monotone, anchored at pK 2 / 11 and interpolated; point prediction = the median (and the mean)
+  of that distribution, lower bound = its 5th percentile (`pd`, evaluated like the conformal `cp`);
+  free slopes (Frank–Hall) vs the proportional-odds model (statsmodels `OrderedModel`); references
+  = the l1 regressions refitted on the same complexes; test AUC and calibration error per
+  threshold. `uv run python -m affinity.ordinal` (~1 min) → `data/affinity/ordinal/{results.csv,
+  auc.csv, predictions.parquet, config.json}`, `data/figures/affinity/ordinal.md`. Result (median,
+  MAE vs reweighting + size): LP-PDBBind 1.433 vs 1.448, with the basin count 1.424; CASF core 1.356 /
+  1.308 vs 1.370; CleanSplit 1.412 / 1.365 vs 1.454; r unchanged without the count, +0.01–0.05 with it;
+  AUC per threshold 0.87 (pK 3) → 0.64 (pK 7) on LP-PDBBind.
 - Result (2026-10-22, headline cell, MAE in pK): constant 1.56, unmodified 1.49, ligand size
   1.46, reweighted 1.45–1.46; the 95 % lower bound sits 2.4 pK below the prediction and certifies
   a 10 µM binder for ~10 % of the complexes; the best hit (1.54) and the relaxed holo complex
@@ -311,6 +325,7 @@ SLURM scripts expect the same names under `$WORKSPACE/data/`.
 | `ranking/<run>/` | small | Track 2 runs written by `ranking.train`: model, scaler, per-run tables, `results.json/.md`, `train.log`. |
 | `ranking/degeneracy/`, `ranking/degeneracy_total/` | 530 M each | S6 tables of `ranking.degeneracy` (interface-delta terms / raw totals): `runs.parquet`, `poses.parquet` (one row per pose of every perturb run with a hit), `summary.{csv,md}`. |
 | `affinity/` | 27 M | Track 3 (`affinity.train`): `features.parquet` (per complex × pool × aggregation: the aggregated terms, interface delta, RMSD), `labels.csv`, `baseline_all.csv`, `results.csv`, `weights.csv` + `.wts`, `predictions.parquet`, `results.{json,md}`, `train.log`. |
+| `affinity/ordinal/` | 5 M | the threshold-classifier family (`affinity.ordinal`): `results.csv`, `auc.csv`, `predictions.parquet` (per test complex: median / mean / lower bound and the eight probabilities per family × feature set), `config.json`. |
 | `affinity/basin_test/`, `affinity/basin_test_c3_4/` | 14 M each | the step 2a test (`affinity.basin_test`) at 1–2 Å and at 3–4 Å: `basin_features.parquet` (per labelled complex × pool × cutoff), `correlations.csv`, `matched.csv`, `grid_results.csv`, `grid_predictions.parquet`, `config.json`, `basin_test.log`. |
 | `affinity/basins_c3_4/` | 475 M | the 3 and 4 Å re-clustering of the stored run (`affinity.basins --from-matrices`): `poses`, `basins`, `runs` parquet, `summary.{csv,md}`, `config.json`; no matrices. |
 | `affinity/basins/` | 4.0 G | A.3 step 2a (`affinity.basins`): `poses.parquet` (basin id per pose and cutoff), `basins.parquet` (one row per basin), `runs.parquet` (one row per run × cutoff), `rmsd/<set>.h5` (the condensed pairwise ligand RMSD matrices, float16, 3.1 G for PDBbind), `summary.{csv,md}`, `config.json`, `basins.log`. |

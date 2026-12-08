@@ -581,3 +581,78 @@ this null result with more machinery unless it changes three things:
 - **Every spread statistic scales with |e_min| and the ligand size.** Step 2 must normalise per
   complex (z-scored energies as in the degeneracy analysis) or condition on the minimum and the
   size, and report the partial gain, not the raw correlation.
+
+## 9. Threshold classifiers — the fourth predictor family (2026-10-23, `affinity.ordinal`)
+
+Source: `affinity/ordinal.py` → `data/affinity/ordinal/{results.csv, auc.csv, predictions.parquet,
+config.json}` and the tables in `data/figures/affinity/ordinal.md` (`uv run python -m affinity.ordinal`,
+3 min). Idea (Paul, 2026-10-23): instead of regressing pK, train one binary classifier per threshold
+and read the affinity off the stack of classifiers.
+
+**Setup.** For every threshold t = 3 … 10 an L2-regularised logistic regression (C = 1, features
+standardised on the training complexes) predicts P(pK ≥ t); the eight probabilities are made
+monotone in t (running minimum), anchored at P = 1 for pK 2 and P = 0 for pK 11 and linearly
+interpolated, which gives a predictive distribution per complex. Its **median** is the point
+prediction and is evaluated exactly like every other predictor (MAE, paired ΔMAE on the same
+bootstrap resamples, Pearson r); its mean is reported as well; its 5th percentile is a
+probabilistic 95 % lower bound (`pd`) evaluated like the conformal bound (coverage, slack,
+certified share). Two model forms: **free slopes** (one classifier per threshold, the Frank–Hall
+decomposition of ordinal regression) and the **proportional-odds** model with one shared direction
+and eight intercepts (statsmodels `OrderedModel`). Feature sets: the seven terms + heavy-atom count
+(headline), the terms alone, the size alone, the interface delta alone. The references are the l1
+regressions of §3 refitted on the same complexes. Per threshold the test AUC and the expected
+calibration error (ten probability bins) are reported.
+
+**Results (Kd + Ki, `apo_relax` · `perturb`, best pose; MAE in pK, ΔMAE to the reweighting + size).**
+
+| test set | reweighted + size (l1) | threshold classifiers, median | ΔMAE [95 % CI] | distribution mean | proportional odds, median |
+|---|---|---|---|---|---|
+| LP-PDBBind (n = 1,874) | 1.448 | 1.433 | −0.015 [−0.023, −0.007] | 1.409 | 1.434 |
+| CASF-2016 core (HAC, n = 271) | 1.370 | 1.356 | −0.014 [−0.037, +0.007] | 1.368 | 1.359 |
+| CleanSplit (n = 151) | 1.454 | 1.412 | −0.042 [−0.077, −0.008] | 1.441 | 1.437 |
+| CASF core outside LP-PDBBind train + val (n = 109) | 1.429 | 1.363 | −0.066 [−0.105, −0.027] | 1.364 | 1.384 |
+
+**With the 3 Å basin count as an eighth feature** (`terms_size_basins`, the count of §9 of
+[basins.md](basins.md)): median MAE 1.424 on LP-PDBBind (−0.024 [−0.036, −0.013] to the reweighting +
+size; −0.009 [−0.018, +0.000] to the classifiers without the count), 1.308 on the CASF core (−0.062
+[−0.093, −0.031]; −0.048 to the classifiers without it), 1.365 on CleanSplit (−0.089 [−0.137, −0.043];
+−0.047), 1.337 on the CASF core outside LP-PDBBind training (−0.092 [−0.151, −0.034]); Pearson r 0.438 /
+0.661 / 0.699; AUC per threshold 0.01 higher throughout. The two additions, the ordinal fit and the
+basin count, stack.
+
+Pearson r is otherwise unchanged (0.427 vs 0.429 on LP-PDBBind, 0.63 vs 0.63 on the CASF core). The
+ablations locate the gain: the classifiers on the interface delta alone (1.494) or the size alone
+(1.451) equal their linear calibrations, so the non-linear link adds nothing; the free-slope and the
+shared-slope models agree to 0.001 on LP-PDBBind, so threshold-specific weights add nothing either;
+what is left is the ordinal likelihood fitting the direction of the seven terms + size to separate
+the thresholds rather than to minimise the absolute error, worth 0.015 pK on the large split and
+0.04–0.07 on the small ones.
+
+**The lower bound.** The 5th percentile of the distribution over-covers (95–98 %) and sits 2.6–2.7
+pK below the median; it certifies a 10 µM binder for 5 % of the LP-PDBBind test complexes against
+14 % for the conformal bound of the regression, but for 9 % against 6–8 % on the CASF core and
+CleanSplit. The classifiers' probabilities are well calibrated on the CASF core and CleanSplit (ECE
+≤ 0.09) and drift on LP-PDBBind at the middle thresholds (ECE 0.12–0.16 at pK 5–7: the test
+complexes are more often above pK 5 than the training complexes, 80 % against the predicted 68 %),
+a property of that split's label shift rather than of the model.
+
+**Where the energy discriminates** (test AUC of P(pK ≥ t), terms + size, free slopes):
+
+| threshold t | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
+|---|---|---|---|---|---|---|---|---|
+| LP-PDBBind | 0.87 | 0.83 | 0.78 | 0.71 | 0.64 | 0.66 | 0.68 | 0.67 |
+| CASF-2016 core | 0.90 | 0.85 | 0.83 | 0.79 | 0.81 | 0.83 | 0.80 | 0.80 |
+| CleanSplit | 0.89 | 0.87 | 0.84 | 0.80 | 0.86 | 0.82 | 0.86 | 0.82 |
+
+On LP-PDBBind the discrimination is at the weak end: telling a complex below pK 3 or 4 from the
+rest works (0.87 / 0.83, mostly small ligands), telling a µM from a nM binder does not (0.64 at
+pK 7). The size alone reaches 0.83 / 0.82 at pK 3 / 4 and 0.65–0.70 above pK 7; the interface delta
+alone 0.78 / 0.74 and 0.60–0.64. The smaller test sets sit higher at every threshold, as their
+Pearson r does.
+
+**Reading.** The threshold stack is a small but consistent improvement over the regression on the
+same inputs, and a more useful output: a calibrated probability of passing a threshold and a
+distribution per complex instead of a point. It does not move the information limit: the median
+still clusters around the base rate, the slope of the prediction on the label stays near 0.2, and
+the AUC curve says the same as the MAE — the energy and the size separate weak from very weak
+binders and little else.
