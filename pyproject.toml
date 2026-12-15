@@ -42,9 +42,10 @@ pyrosetta = { path = "wheels/pyrosetta-2025.47+release.8bb54e8a6d-cp311-cp311-li
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
-# The four code directories, installed as editable packages by `uv sync`, so the entry
+# The five code directories, installed as editable packages by `uv sync`, so the entry
 # points (`python -m docking.main`, `python -m docking_analysis.extract`, ...) resolve from
-# any working directory. Package data (scfx_weights.json, failed_pdb_ids/, splits.csv) is
-# included by hatchling automatically.
+# any working directory. Package data (scfx_weights.json, failed_pdb_ids/, splits.csv,
+# start_dependency/protocols/, start_dependency/success_rates.csv) is included by hatchling
+# automatically.
 [tool.hatch.build.targets.wheel]
-packages = ["docking", "docking_analysis", "ranking", "affinity"]
+packages = ["docking", "docking_analysis", "ranking", "affinity", "start_dependency"]

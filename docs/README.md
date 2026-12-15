@@ -19,6 +19,11 @@ file(s) it documents.
 - [affinity.md](affinity.md) — Track 3, S7: the interface delta and its linear reweighting
   against the experimental affinity — labels, pose pools, aggregations, splits, the bootstrap
   evaluation and the results (source: [`affinity/`](../affinity/)).
+- [start_dependency.md](start_dependency.md) — Josephine Eboh's starting-position study: how
+  much of a docking run is decided by where the ligand starts, and what the `initial_perturb`
+  option of the `Transform` mover does — the design, the RMSD convention (which differs from the
+  rest of the project), what was imported from her project folder and what was left behind, the
+  results and the caveats (source: [`start_dependency/`](../start_dependency/)).
 - [basins.md](basins.md) — Track 3, Appendix A.3 step 2a: the basins of every docking run —
   pairwise symmetry-corrected ligand RMSD, greedy leader clustering, the basin and run tables
   and their descriptive statistics, and the test of the basin statistics against pK (source:
@@ -26,6 +31,13 @@ file(s) it documents.
 
 ## Paper 1 (characterisation of RosettaLigand)
 
+- [PAPER1_FACT_SHEET.md](PAPER1_FACT_SHEET.md) — **the writing source**: every established
+  fact of the project in one document, in the order the manuscript needs them (filtering →
+  methods → compute and storage → completion and failures → the three tracks), with facts and
+  interpretation marked apart, the contributor attribution per section, what the data does
+  *not* support, and a table of commands to re-derive every number. Written 2026-12-08; the
+  numbers were recomputed from the data rather than copied, so where it disagrees with an
+  older page it supersedes it (noted inline).
 - [PAPER1_STORY_INVENTORY.md](PAPER1_STORY_INVENTORY.md) — the planning document of
   Paper 1: the three-track story, per story what the data supports today (with the
   full-set success tables), the caveats, what is still missing, the specifications of

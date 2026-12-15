@@ -26,8 +26,9 @@ three receptor states × two protocols (`std` starts at the input ligand placeme
 
 ## Repository layout
 
-Four code directories: the docking engine and one package per analysis track of the
-paper ([docs/PAPER1_STORY_INVENTORY.md](docs/PAPER1_STORY_INVENTORY.md)).
+Five code directories: the docking engine, one package per analysis track of the
+paper ([docs/PAPER1_STORY_INVENTORY.md](docs/PAPER1_STORY_INVENTORY.md)), and the
+imported starting-position study.
 
 ```
 docking/             Phase 1 — docking engine (needs PyRosetta)
@@ -48,7 +49,16 @@ ranking/             Phase 2, Track 2 — ranking approaches (non-negative rewei
                      Luca Friebe's MLP ranker) vs. the unmodified interface delta
 affinity/            Phase 2, Track 3 — interface delta vs. affinity: pose pools, per-complex
                      aggregations, linear reweighting, bootstrap intervals on the three splits
-scripts/             run_*.slurm (cluster launchers), filter_pdbbind.py, h5_size.py
+start_dependency/    Josephine Eboh's starting-position study, imported from her own project
+  data.py            the design, her score-file reader, loaders, the success-rate definition
+  ligand.py          crystal-ligand reference + the symmetry-corrected RMSD her protocol lacked
+  import_source.py   her 27 GB folder -> data/start_dependency/ (score tables, ligand coords,
+                     inputs, starts), recomputing rmsd_to_crystal and verifying her own numbers
+  report.py          tables + figures -> data/figures/start_dependency/
+  protocols/         the Rosetta input files she ran
+  success_rates.csv  the 314-row per-run summary
+scripts/             run_*.slurm (cluster launchers), filter_pdbbind.py, h5_size.py,
+                     thesis_colors.py, poster_figures.py
 docs/                dataset preparation, paper planning documents
 data/                all inputs, docking outputs, extractions, figures (git-ignored)
 ```
@@ -58,7 +68,7 @@ data/                all inputs, docking outputs, extractions, figures (git-igno
 ### 1.1 Python environment
 
 Requirements: Linux x86_64, Python 3.11 (pinned in `.python-version`; the PyRosetta
-wheel is `cp311`), [uv](https://docs.astral.sh/uv/). The four packages are installed in
+wheel is `cp311`), [uv](https://docs.astral.sh/uv/). The five packages are installed in
 editable mode, so every entry point runs as `python -m <package>.<module>` from any
 directory.
 
@@ -107,6 +117,7 @@ Everything lives under `data/` (git-ignored). Sizes are those of the complete pr
 | `pdbbind_h5/`, `posebuster_h5/`, `astex_h5/` | docking outputs, one `<pdb>.h5` per complex (section 2.3) | **TODO:** deposit (e.g. Zenodo) and DOI; ~390 GB in total | 374 + 14 + 3.2 GB |
 | `docking_stats/<set>_full/` | parquet extraction of the H5 files (section 3.1) | derived; **TODO:** deposit the compact per-pose tables (~3.2 GB) for readers who do not want the H5 files | 3.2 GB |
 | `ranking/<approach>_<split>/` | Track 2 runs (section 3.2): model, preprocessing, per-run tables, results | derived | small |
+| `start_dependency/` | the starting-position study (section 3.4): score tables of the 12,000 generated starts and the 47,100 docked poses, the ligand coordinates of all 59,100 structures, the docking inputs and crystal ligands, the 157 docked starting structures, and her own tables, figures and write-ups | reduced by `start_dependency.import_source` from Josephine Eboh's 27 GB project folder; **TODO:** decide whether to deposit it | 86 MB |
 | `failed_logs/` | SLURM logs of the docking tasks that failed on the cluster | optional; source of `docking_analysis/failed_pdb_ids/` | 0.5 MB |
 | `figures/` | benchmark tables and figures | derived | small |
 
@@ -245,6 +256,30 @@ uv run python -m affinity.ordinal               # threshold classifiers P(pK >= 
 Outputs: `data/affinity/` (feature cache, `results.csv`, weights, per-complex predictions) and
 `data/figures/affinity/affinity_tables.md` with the figures; `data/affinity/basins/` (the basin
 tables and the pairwise RMSD matrices, [docs/basins.md](docs/basins.md)).
+
+### 3.4 How much does the starting position decide? (`start_dependency/`)
+
+Josephine Eboh's separate study, imported from her own project folder. Six complexes, 1,000
+candidate starting positions each generated from the relaxed holo complex in two ways
+(minimised, or unminimised and clashing), 157 of them docked 150 times with and without the
+`initial_perturb="5.0"` option of the `Transform` mover — 47,100 poses, 314 runs. It is the only
+part of the project that varies the starting position systematically, and the only one that
+isolates that option.
+
+Her Rosetta protocol reported a name-matched RMSD against her relaxed complex; the import
+recomputes the project's own quantity — symmetry-corrected, in place, against the crystal
+ligand, hit at 2 Å — from the ligand coordinates of every one of her 59,100 structures, so the
+numbers sit on the same convention as section 3.1. Design, the RMSD alignment, what was imported
+and the results: [docs/start_dependency.md](docs/start_dependency.md).
+
+```bash
+uv run python -m start_dependency.import_source   # her folder -> data/start_dependency/, 15 s, verifies all 314 of her rates
+uv run python -m start_dependency.report          # tables and figures
+```
+
+Outputs: `data/start_dependency/` (the reduced copy, 86 MB) and
+`data/figures/start_dependency/start_dependency_tables.md` with three figures; the per-run
+summary `start_dependency/success_rates.csv` is tracked in the repository.
 
 ## Open TODOs
 

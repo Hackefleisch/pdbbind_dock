@@ -14,7 +14,9 @@ from pathlib import Path
 REPO_ROOT  = Path(__file__).resolve().parent.parent
 PACKAGE_DIR         = Path(__file__).resolve().parent
 DATA_DIR            = REPO_ROOT / "data"
-INDEX_PATH          = DATA_DIR / "pdbbind_2020plus" / "INDEX_general_PL.2020R1.lst"
+PDBBIND_RAW_DIR     = DATA_DIR / "pdbbind_2020plus"          # raw PDBbind download, <pdb>/<pdb>_ligand.sdf
+INDEX_PATH          = PDBBIND_RAW_DIR / "INDEX_general_PL.2020R1.lst"
+PDBBIND_CLEANED_DIR = DATA_DIR / "pdbbind_cleaned"           # the docking inputs (scripts/filter_pdbbind.py)
 OUTPUT_DIR          = DATA_DIR / "figures"
 
 # small tracked reference data shipped with the package
@@ -33,3 +35,4 @@ RANKING_DIR         = DATA_DIR / "ranking"         # Track 2 runs: <RANKING_DIR>
 DEGENERACY_DIR      = RANKING_DIR / "degeneracy"   # Track 2, S6: per-run energy degeneracy + oracle tables (ranking.degeneracy)
 AFFINITY_DIR        = DATA_DIR / "affinity"        # Track 3: per-complex feature cache + results of affinity.train
 BASINS_DIR          = AFFINITY_DIR / "basins"      # Track 3, A.3 step 2a: per-run basins + pairwise ligand RMSD matrices (affinity.basins)
+START_DEPENDENCY_DIR = DATA_DIR / "start_dependency"  # Josephine Eboh's starting-position study (start_dependency.import_source)

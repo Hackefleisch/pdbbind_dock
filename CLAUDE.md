@@ -26,6 +26,10 @@ Two distinct phases, and the analysis phase follows the three tracks of the pape
    - `affinity/` — **Track 3, affinity**: the interface delta and its linear reweighting against
      the experimental affinity (S7): label sets, pose pools, per-complex aggregations, bootstrap
      evaluation on the three splits of S5.
+   - `start_dependency/` — **Josephine Eboh's starting-position study** (a separate, smaller
+     experiment, not one of the three tracks): six complexes, varying where the ligand starts and
+     switching the `Transform` mover's `initial_perturb` on and off. Imported from her own
+     project folder, not produced by `docking/`.
 
 ## Repository layout
 
@@ -58,7 +62,14 @@ affinity/                Track 3 — score vs. affinity (S7): the interface delt
   basins.py              A.3 step 2a: pairwise ligand RMSD + leader clustering per docking run -> data/affinity/basins/
   basin_test.py          A.3 step 2a test: basin statistics vs pK (partial correlations + affinity grid) -> data/affinity/basin_test/
   ordinal.py             threshold classifiers P(pK >= t), t = 3..10: distribution median, probabilistic lower bound, AUC per threshold -> data/affinity/ordinal/
-scripts/                 run_*.slurm, filter_pdbbind.py, h5_size.py
+start_dependency/        Josephine Eboh's starting-position study (imported 2026-12-08)
+  data.py                design (6 complexes x 2 variants x 2 directions), her score-file reader, loaders, success rates
+  ligand.py              crystal-ligand reference + atom map -> the symmetry-corrected rmsd_to_crystal her protocol never computed
+  import_source.py       CLI: her 27 GB project folder -> data/start_dependency/ (score tables, ligand coords, inputs, 157 starts) + verification
+  report.py              CLI: tables + 3 figures -> data/figures/start_dependency/
+  protocols/             the Rosetta input files she ran (options, transform[_perturb][_no_high_res].xml)
+  success_rates.csv      tracked package data: the 314-row per-run summary
+scripts/                 run_*.slurm, filter_pdbbind.py, h5_size.py, thesis_colors.py, poster_figures.py
 docs/                    methods-level documentation and the paper planning documents
 data/                    ALL inputs, docking outputs, caches, figures — git-ignored
 ```
@@ -66,10 +77,11 @@ data/                    ALL inputs, docking outputs, caches, figures — git-ig
 Everything large or generated lives under **`data/`** (a single git-ignored
 parent — see "Data layout"). Code, scripts and docs are the only things at the repo
 root; the small tracked reference data (`scfx_weights.json`, `failed_pdb_ids/`,
-`splits.csv`) ships inside `docking_analysis/`.
+`splits.csv`) ships inside `docking_analysis/`, and `start_dependency/` ships its
+protocols and `success_rates.csv` the same way.
 
 **Run entry points as modules**, e.g. `uv run python -m docking.main --help`,
-`uv run python -m docking_analysis.extract --set pdbbind`. `uv sync` installs the four
+`uv run python -m docking_analysis.extract --set pdbbind`. `uv sync` installs the five
 packages in editable mode (hatchling build backend, see `pyproject.toml`), so they resolve
 from any working directory; the SLURM scripts still `cd` into the repo. There are no
 notebooks in the repository; the former exploratory notebooks were folded into
@@ -272,6 +284,55 @@ test complexes, l1 fits.
   pK; the non-negative weights switch fa_rep and fa_pair off on every split. Pearson r (l2):
   0.31 / 0.42 / 0.37.
 
+### `start_dependency/` — Josephine Eboh's starting-position study (not a track)
+
+Her own experiment (Feb–Mar 2025, her Rosetta build, not `docking/`), imported 2026-12-08 and
+documented in [docs/start_dependency.md](docs/start_dependency.md). Design: 6 complexes
+(`3sff 4j1p 4w54 5bvw 5jga 6c3e`) × 2 **variants** = how the 1 000 candidate starts were made
+from the relaxed holo complex (`high_res` = `Transform cycles=500` + HighResDocker +
+FinalMinimizer, minimised; `no_high_res` = `Transform cycles=1`, no high-res stage, clashing);
+10–16 starts per set spanning 1.4–17.6 Å were each docked `-nstruct 150` in 2 **directions**
+(`perturb` = `transform_perturb.xml` with `initial_perturb="5.0"`; `no_perturb` =
+`transform.xml`, same otherwise). 12 000 starts, 157 docked, 47 100 poses, 314 runs.
+
+- **The RMSD is aligned with the rest of the project.** Her Rosetta protocol reported
+  `rmsd_to_relax` (name-matched, no symmetry correction, vs the **relaxed holo complex**), which
+  is *not* the project's quantity. `start_dependency/ligand.py` therefore recomputes
+  **`rmsd_to_crystal`** — symmetry-corrected, in place, vs the **crystal ligand**, via
+  `docking.ligand_rmsd` — from the ligand coordinates of all 59 100 of her structures, and a hit
+  is `<= 2` Å as in Track 1. Crystal ligands: `data/pdbbind_cleaned/` for five, the raw
+  `data/pdbbind_2020plus/6c3e/` for 6c3e (dropped by the 2.5 Å resolution filter; it is 2.60 Å).
+  Frame check: her relaxed references sit 0.06–0.55 Å from the crystal ligands, so her
+  structures are in the crystal frame. Atom correspondence: `LIG.params` bonds + `LIG.pdb`
+  elements, matched to the crystal heavy-atom graph by subgraph isomorphism; all six map with no
+  unmapped atom. Pose-level hit rate 5.54 % (hers) → 6.25 % (+ symmetry) → 6.21 % (+ crystal
+  reference); her numbers stay as `success_rate_relax` / `success_rate_relax_sym`.
+- `import_source.py` reduces her 27 GB folder to 86 MB (score tables, the ligand coordinates of
+  all 59 100 structures in `ligand_xyz/`, docking inputs + the crystal ligand, the 157 docked
+  starting structures, her own figures and write-ups) and **verifies on her own convention**:
+  all 314 success rates and starting RMSDs recomputed from the score tables equal her
+  `analysis/success_rates.csv` exactly, or the import fails (the crystal RMSDs have nothing in
+  her files to check against). Her folders `Docking`, `Docking1`…`Docking11` carry no complex
+  name; the mapping in `data.SOURCE_FOLDERS` was fixed twice over (her `scripts/splt.py` legend
+  and the `auto*.py` input paths; independently the md5 of `starting_points/score.sc` against
+  `backup/<pdb>_<variant>/`), both agreeing. **Gotcha:** a pose must be keyed by
+  `(pose id, direction)` — she ran both directions from the same starts and Rosetta named the
+  outputs identically, so `relax_0860_0001` exists in both `perturb/` and `no perturb/`.
+  `uv run python -m start_dependency.import_source [--source DIR] [--workers N] [--force]` (15 s).
+- `report.py` → `data/figures/start_dependency/`: `start_dependency_tables.md` (five tables) and
+  `success_vs_start_rmsd.png`, `sampling_vs_ranking.png`, `pose_rmsd_distributions.png`.
+- Result: the outcome is largely set before the search. Minimised starts, no perturbation,
+  pooled: 56.2 % of poses correct from 0–2 Å, 6.0 % (2–4), 1.0 % (4–6), **0 % beyond 6 Å**
+  (48 runs, 7 200 trajectories, zero); ρ(pose RMSD, starting RMSD) = 0.947; 72.5 % of those 80
+  runs never produce a correct pose. The 5 Å perturbation is worse in all 15 starts below 2 Å
+  (median −27.3 pp) but is the only thing that reaches the site beyond 6 Å (0.1–1.1 %, ρ falls
+  to 0.609). Clashing starts beat minimised ones everywhere above 2 Å (20.3 % vs 6.0 % at
+  2–4 Å; 3.7 / 1.6 / 0.3 % vs 0 % beyond 6 Å). Sampling vs ranking on the same runs: a correct
+  pose is sampled in 90.9 % of the clashing + perturbed runs but the total score picks it in
+  54.5 % (interface delta 58.4 %).
+- Caveats: six hand-picked complexes, hand-picked starts, 150 poses per run, no repeats, the
+  relaxed-holo reference above.
+
 - [docking/result.py](docking/result.py) — `Result` / `PDBRinterface`: the H5
   reader used by the extraction. **Auto-corrects
   `total_score`, `rmsd_to_crystal`, `rmsd_to_input` by default** (see "Legacy semantics").
@@ -329,8 +390,9 @@ SLURM scripts expect the same names under `$WORKSPACE/data/`.
 | `affinity/basin_test/`, `affinity/basin_test_c3_4/` | 14 M each | the step 2a test (`affinity.basin_test`) at 1–2 Å and at 3–4 Å: `basin_features.parquet` (per labelled complex × pool × cutoff), `correlations.csv`, `matched.csv`, `grid_results.csv`, `grid_predictions.parquet`, `config.json`, `basin_test.log`. |
 | `affinity/basins_c3_4/` | 475 M | the 3 and 4 Å re-clustering of the stored run (`affinity.basins --from-matrices`): `poses`, `basins`, `runs` parquet, `summary.{csv,md}`, `config.json`; no matrices. |
 | `affinity/basins/` | 4.0 G | A.3 step 2a (`affinity.basins`): `poses.parquet` (basin id per pose and cutoff), `basins.parquet` (one row per basin), `runs.parquet` (one row per run × cutoff), `rmsd/<set>.h5` (the condensed pairwise ligand RMSD matrices, float16, 3.1 G for PDBbind), `summary.{csv,md}`, `config.json`, `basins.log`. |
+| `start_dependency/` | 86 M | Josephine Eboh's starting-position study, reduced from her 27 G project folder by `start_dependency.import_source`: `starts.parquet` (12 000 generated starts), `poses.parquet` (47 100 docked poses), `ligand_xyz/` (ligand heavy-atom coordinates of all 59 100 structures, so `rmsd_to_crystal` is re-derivable), `inputs/<pdb>/` (her native + ligand params + the crystal ligand), `starting_structures/<pdb>_<variant>/` (the 157 docked starts), `source/` (her own tables, figures, report and presentation), `manifest.json`. Her pose PDBs were **not** copied. |
 | `failed_logs/` | 472 K | SLURM `.out`/`.err` of the 57 docking tasks that failed on the cluster; source of `docking_analysis/failed_pdb_ids/`. |
-| `figures/` | — | Generated figures and tables: `benchmark/` (Track 1), `ranking/` (Track 2 report), `degeneracy/` (S6 figures, examples, embeddings, `degeneracy_tables.md`), `affinity/` (Track 3 tables + figures); regenerated, safe to clear. |
+| `figures/` | — | Generated figures and tables: `benchmark/` (Track 1), `ranking/` (Track 2 report), `degeneracy/` (S6 figures, examples, embeddings, `degeneracy_tables.md`), `affinity/` (Track 3 tables + figures), `start_dependency/` (the starting-position tables + 3 figures); regenerated, safe to clear. |
 | `h5_test/` | — | Output of the local smoke test (`python -m docking.runner`); absent unless it was run. |
 
 The legacy zip bundles, the cluster cache and the Nov-2025 summary CSV were deleted on
@@ -373,6 +435,11 @@ tracked reference data lives inside `docking_analysis/` (see "Phase 2").
 - **One package per track.** New Track 2 code goes to `ranking/`, Track 3 code to `affinity/`;
   shared paths stay in `docking_analysis/constants.py`; `affinity` imports the split and the
   pose loader from `ranking.data`.
+- **`start_dependency/` is foreign data, put on the project's RMSD convention at import.**
+  Quote `success_rate` / `rmsd_to_crystal` (symmetry-corrected, vs the crystal ligand, hit
+  `<= 2` Å); `success_rate_relax*` are Josephine's own definitions, kept only for provenance and
+  for the convention table. Her receptor is her own relaxed structure, so her runs are still not
+  a Track 1 cell — say which study a number comes from.
 - Large data dirs and outputs are git-ignored (see [.gitignore](.gitignore)).
   **Do not commit `.h5`, parquet, large `.csv`, or figures.** Only code, docs and the
   small package data in `docking_analysis/` are tracked.
