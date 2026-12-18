@@ -54,14 +54,21 @@ SCORE_LEGEND = {
 }
 COLUMN_LEGEND = [
     ("complexes", "number of complexes of the set that contribute (complete runs: all 300 poses of this combination present)"),
-    ("poses_hit", "pose-level hit rate: percent of all poses of the combination (300 x complexes, pooled) that are hits"),
+    ("poses_hit", "pose-level hit rate: the share of **individual docking trajectories** that are hits — all hits of the "
+                  "combination divided by all its poses (300 x complexes). Every complete run has exactly 300 poses, so this "
+                  "equals the unweighted mean of the per-complex hit fractions, and it is the Top-1 that picking a pose at "
+                  "random would reach. It is *not* a per-run success rate — that is `any_hit`"),
     ("any_hit", "percent of complexes with at least one hit among their 300 poses — the sampling success, independent of any score"),
-    ("median_hit_frac", "median over complexes of the per-complex fraction of hits (percent) — how dense hits are in a typical run"),
+    ("median_hit_frac", "median over complexes of the per-complex fraction of hits (percent) — how dense hits are in a typical "
+                        "run; well below `poses_hit` because the distribution of hits over complexes is right-skewed"),
     ("top1", "percent of complexes whose best-ranked pose (by the ranking score) is a hit"),
     ("top5", "percent of complexes with a hit among the 5 best-ranked poses"),
     ("top10", "percent of complexes with a hit among the 10 best-ranked poses"),
-    ("N=k", "analytic sampling success: percent of complexes expected to have at least one hit among k samples, "
-            "1 - (1 - p)^k averaged over complexes, p = per-complex hit fraction (treats samples as independent)"),
+    ("N=k", "estimated sampling success at a smaller budget: with k trajectories instead of 300, how often at least one hit "
+            "would have been found. Per complex 1 - (1 - p)^k with p = its observed hit fraction (treats trajectories as "
+            "independent), averaged over the complexes of the set. **Read it downward from 300**: at k = 300 it is "
+            "structurally below the measured `any_hit` (a complex with >= 1 hit contributes 1 - (1 - p)^300 < 1 instead of a "
+            "full success), so the two must not be compared"),
 ]
 
 

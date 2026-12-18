@@ -449,37 +449,87 @@ Source: `docking_analysis.benchmark` on the full extraction; tables in
 `data/figures/benchmark/success_tables_rmsd_to_crystal_2A.md`. Values re-verified against the
 CSVs on 2026-12-08.
 
-### 5.1 Column definitions
+### 5.1 How success is measured, and what each column means
 
-- `any_hit` — % of complexes with at least one pose ≤ 2 Å among 300. **The sampling success, and
-  it does not depend on any score.**
-- `top1 / top5 / top10` — % of complexes whose best / 5 best / 10 best scored poses contain a hit.
-  **The ranking success.**
-- `poses_hit` — pose-level hit rate, pooled.
-- `N=k` — analytic sampling success, 1 − (1 − p)^k averaged over complexes with p = the
-  per-complex hit fraction (treats samples as independent).
+The unit of evaluation is a **docking run**: one complex × one receptor state × one protocol =
+**exactly 300 poses**. (Verified on the extraction: every one of the 11,444 / 388 / 84 complete
+complexes has exactly 300 poses in each of its six combinations.) A pose is a **hit** when its
+symmetry-corrected, in-place heavy-atom RMSD to the crystal ligand is ≤ 2 Å (§2.6). Every column
+below is first computed inside one run and then summarised over the complexes of a benchmark set.
+
+| Column | What it is | Computed as | The question it answers |
+|---|---|---|---|
+| `complexes` | how many complexes contribute | complete runs only | — |
+| `poses_hit` | **pose-level hit rate** | all hits of the set ÷ all poses of the set | How often does a *single trajectory* land on the right answer? |
+| `median_hit_frac` | the **typical** run's hit rate | median over complexes of (hits ÷ 300) | How dense are hits in a typical run? |
+| `any_hit` | **sampling success** | % of complexes with ≥ 1 hit among their 300 | Did the sampler find the answer *at all*? (no score involved) |
+| `top1`, `top5`, `top10` | **ranking success** | % of complexes whose k best-*scoring* poses include a hit | Does the score put the answer on top? |
+| `N=k` | **estimated sampling success at a smaller budget** | mean over complexes of 1 − (1 − p)^k, with p = hits ÷ 300 | With k trajectories instead of 300, how often would at least one hit have been found? (an estimate under an independence model — see the two limits below) |
+
+**What `poses_hit` means.** It is the share of *individual docking trajectories* that end within
+2 Å — one number for the whole set, pooled over complexes. Because every complete run has exactly
+300 poses, this pooled rate is identical to the unweighted average of the per-complex hit
+fractions, so no complex is over-weighted (checked: 4.2720 % pooled against 4.2720 % averaged for
+`apo_relax · perturb`).
+
+In concrete terms, the headline setting's 4.3 % means that **of the 300 trajectories run for a
+complex, 12.8 end correctly, on average**. The distribution behind that average is wide and
+right-skewed: median 7 hits, lower quartile 2, upper quartile 19, maximum 171, and 11.5 % of
+complexes with no hit at all. That skew is why `median_hit_frac` (2.3 %) sits well below
+`poses_hit` (4.3 %) — the mean is pulled up by a minority of easy complexes.
+
+Three things follow, and they are the reason the column is in the tables at all:
+
+- It **is** the Top-1 that picking a pose at random would achieve, which is the chance baseline
+  the score is measured against in §5.3 (4.3 % = one pose in 23).
+- It is **not** a success rate of the method. A docking run has 300 chances, not one; the
+  per-run statement is `any_hit` (88.5 %), never `poses_hit` (4.3 %).
+- It is **not** by itself a quality comparison across protocols. `std` starts at the crystal
+  placement, so its high value (66 %) measures mostly how often a trajectory *stays* put, not how
+  often it *finds* the pose — §5.5 treats that separately.
+
+**What `N=k` means.** Every run here used 300 trajectories, so "would 50 have been enough?" cannot
+be answered by re-running — it is estimated. For each complex, take p = its observed hit fraction,
+treat trajectories as independent draws with that probability, and the chance that at least one of
+k draws is a hit is 1 − (1 − p)^k. The column is the average of that quantity over the complexes
+of the set. Worked example: a complex with the headline median of 7 hits in 300 has p = 0.0233, so
+k = 10 → 21 %, k = 50 → 69 %, k = 150 → 97 %.
+
+Two limits travel with any use of it:
+
+1. ***(interpretation)*** **Independence is assumed and is probably optimistic.** Trajectories of
+   one run share a start, a receptor and a rotamer library; if their outcomes are positively
+   correlated, the true curve rises more slowly than the formula. This was not measured.
+2. **At k = 300 the column is structurally below the measured `any_hit`, and the two must not be
+   compared.** A complex with ≥ 1 hit counts as a full success in `any_hit` but contributes only
+   1 − (1 − p)^300 < 1 here, while a complex with no hit contributes 0 to both. The resulting gap
+   (84.1 against 88.5 for `apo_relax · perturb`) is an artefact of plugging the observed p back
+   into the formula, not evidence about trajectory correlation. **The column is for reading
+   downward from 300, not for validating the 300.**
 
 Ranking score throughout: **the Rosetta interface delta** (§5.4 gives the comparison with the
-total score).
+total score). §5.2 carries `poses_hit`, `median_hit_frac`, `any_hit` and `top1/5/10`; the `N=k`
+values are tabulated in §5.3. All columns for both ranking scores are in
+`data/figures/benchmark/success_tables_rmsd_to_crystal_2A.md`.
 
 ### 5.2 The six settings (PDBbind / PoseBusters / Astex)
 
 **Perturbed start** (`initial_perturb = 5.0`) — the benchmark condition:
 
-| Receptor state | poses_hit | any_hit | top1 | top5 | top10 |
-|---|---|---|---|---|---|
-| `crystal` | 5.7 / 7.0 / 8.0 | 95.3 / 96.1 / 97.6 | 65.9 / 67.3 / 81.0 | 81.3 / 83.8 / 89.3 | 86.1 / 87.9 / 95.2 |
-| `relax` | 5.7 / 7.0 / 8.0 | 95.4 / 95.1 / 98.8 | 72.0 / 72.9 / 85.7 | 84.6 / 83.5 / 91.7 | 88.4 / 88.1 / 94.0 |
-| **`apo_relax`** | 4.3 / 5.3 / 6.1 | **88.5 / 88.4 / 94.0** | **53.1 / 57.5 / 64.3** | 69.7 / 71.9 / 79.8 | 75.6 / 77.3 / 88.1 |
+| Receptor state | poses_hit | median_hit_frac | any_hit | top1 | top5 | top10 |
+|---|---|---|---|---|---|---|
+| `crystal` | 5.7 / 7.0 / 8.0 | 4.0 / 5.0 / 6.3 | 95.3 / 96.1 / 97.6 | 65.9 / 67.3 / 81.0 | 81.3 / 83.8 / 89.3 | 86.1 / 87.9 / 95.2 |
+| `relax` | 5.7 / 7.0 / 8.0 | 4.0 / 4.7 / 5.7 | 95.4 / 95.1 / 98.8 | 72.0 / 72.9 / 85.7 | 84.6 / 83.5 / 91.7 | 88.4 / 88.1 / 94.0 |
+| **`apo_relax`** | 4.3 / 5.3 / 6.1 | 2.3 / 3.3 / 4.0 | **88.5 / 88.4 / 94.0** | **53.1 / 57.5 / 64.3** | 69.7 / 71.9 / 79.8 | 75.6 / 77.3 / 88.1 |
 
 **Standard start** (no perturbation — a re-docking positive control, since the ligand begins at,
 or for `apo_relax` near, the crystal placement):
 
-| Receptor state | poses_hit | any_hit | top1 | top5 | top10 |
-|---|---|---|---|---|---|
-| `crystal` | 66.1 / 69.3 / 73.0 | 99.7 / 99.7 / 100.0 | 86.0 / 89.4 / 96.4 | 94.0 / 96.6 / 97.6 | 96.1 / 97.9 / 98.8 |
-| `relax` | 66.1 / 67.6 / 72.1 | 99.4 / 100.0 / 100.0 | 88.7 / 90.7 / 95.2 | 94.4 / 96.1 / 100.0 | 96.0 / 97.7 / 100.0 |
-| `apo_relax` | 35.8 / 40.2 / 47.5 | 95.8 / 97.4 / 100.0 | 73.5 / 80.4 / 85.7 | 85.0 / 89.9 / 96.4 | 88.7 / 94.1 / 100.0 |
+| Receptor state | poses_hit | median_hit_frac | any_hit | top1 | top5 | top10 |
+|---|---|---|---|---|---|---|
+| `crystal` | 66.1 / 69.3 / 73.0 | 72.0 / 73.7 / 80.7 | 99.7 / 99.7 / 100.0 | 86.0 / 89.4 / 96.4 | 94.0 / 96.6 / 97.6 | 96.1 / 97.9 / 98.8 |
+| `relax` | 66.1 / 67.6 / 72.1 | 72.7 / 74.2 / 76.7 | 99.4 / 100.0 / 100.0 | 88.7 / 90.7 / 95.2 | 94.4 / 96.1 / 100.0 | 96.0 / 97.7 / 100.0 |
+| `apo_relax` | 35.8 / 40.2 / 47.5 | 27.7 / 37.8 / 44.5 | 95.8 / 97.4 / 100.0 | 73.5 / 80.4 / 85.7 | 85.0 / 89.9 / 96.4 | 88.7 / 94.1 / 100.0 |
 
 **Headline setting of the paper: `apo_relax · perturb`** — the hardest scenario (receptor relaxed
 without its ligand, start displaced by up to 5 Å) and the one in which the ranking problem is
@@ -498,8 +548,26 @@ Top-5 closes about half of the gap. For scale, picking a pose at random would gi
 pose-level hit rate: **4.3 %** on `apo_relax · perturb` (one pose in 23) and **5.7 %** on
 `relax · perturb` (one in 18). The score is therefore far better than chance, but unreliable.
 
-**Sampling budget.** Analytic any-hit rate for `relax · perturb`: 89 % at N = 150, 93 % at
-N = 300; for `apo_relax · perturb`: 78 % and 84 %.
+**Sampling budget (the `N=k` columns).** Estimated sampling success had the run used k
+trajectories instead of 300, PDBbind, definition and limits in §5.1. The last column is the
+*measured* `any_hit` at 300 and is shown only to make the structural gap of §5.1 point 2 visible —
+it is not a validation of the estimate.
+
+| Setting | N=10 | N=50 | N=150 | N=300 (estimate) | measured `any_hit` |
+|---|---|---|---|---|---|
+| `crystal · std` | 95.5 | 98.7 | 99.3 | 99.5 | 99.7 |
+| `relax · std` | 94.8 | 98.1 | 98.9 | 99.2 | 99.4 |
+| `apo_relax · std` | 74.3 | 88.3 | 93.0 | 94.6 | 95.8 |
+| `crystal · perturb` | 37.3 | 73.9 | 88.4 | 92.7 | 95.3 |
+| `relax · perturb` | 37.5 | 74.2 | 88.7 | 92.9 | 95.4 |
+| **`apo_relax · perturb`** | **29.2** | **62.0** | **78.1** | **84.1** | **88.5** |
+
+For the headline setting on the other two sets: PoseBusters 33.8 / 65.7 / 79.4 / 84.4 (measured
+88.4), Astex 38.8 / 74.6 / 88.6 / 92.2 (measured 94.0).
+
+Read from this table: with perturbed starts the budget still buys success at 300 — going from 150
+to 300 adds 4.2 points on `relax · perturb` and 5.9 on `apo_relax · perturb` — whereas from the
+unperturbed start 10 trajectories already reach 95 % and the rest is nearly flat.
 
 ### 5.4 Interface delta against total score as the ranker (Top-1, interface delta / total score)
 
@@ -1210,7 +1278,8 @@ Listed so that the manuscript does not over-claim. These are **not** plans.
 | §3.2 compute | `complexes.parquet` columns `seed_prepare_time_total_s`, `dock_time_total_s`; per-pose `prepare_time` in `docked.parquet` |
 | §3.3 storage | `du` on `data/*_h5/`; per-dataset byte sums via `h5py` on a sample |
 | §4 completion / failures | `complexes.parquet` (`complete`, `error`), `docking_analysis/failed_pdb_ids/`, `data/failed_logs/*.err` |
-| §5 benchmark tables | `uv run python -m docking_analysis.benchmark` → `data/figures/benchmark/success_*.csv` |
+| §5 benchmark tables | `uv run python -m docking_analysis.benchmark` → `data/figures/benchmark/success_*.csv` (all columns, both ranking scores: `success_tables_rmsd_to_crystal_2A.md`) |
+| §5.1 hit-count distribution | `per_complex_protocol_pdbbind_rmsd_to_crystal_idelta_score_2A.parquet` in the same folder, columns `n_hit` / `hit_frac` |
 | §6 starting position | `uv run python -m start_dependency.import_source` (from her folder, verifies) then `start_dependency.report` → `data/figures/start_dependency/start_dependency_tables.md`; per-run summary `start_dependency/success_rates.csv` |
 | §7.4, §7.5 ranking | `uv run python -m ranking.train …`; `data/figures/ranking/ranking_results.csv` |
 | §7.6 oracle / degeneracy | `uv run python -m ranking.degeneracy[_report]`; `data/ranking/degeneracy/summary.csv`, `data/figures/degeneracy/oracle_gap.csv` |
