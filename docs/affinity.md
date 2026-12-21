@@ -5,7 +5,7 @@
 > [`affinity/data.py`](../affinity/data.py), [`affinity/models.py`](../affinity/models.py),
 > [`affinity/evaluate.py`](../affinity/evaluate.py), [`affinity/train.py`](../affinity/train.py),
 > [`affinity/report.py`](../affinity/report.py),
-> [`affinity/matched_pairs.py`](../affinity/matched_pairs.py). Paper context:
+> [`affinity/size_pk.py`](../affinity/size_pk.py). Paper context:
 > [PAPER1_STORY_INVENTORY.md](PAPER1_STORY_INVENTORY.md), story S7 and Appendix A.3 (step 1).
 > Written 2026-10-21, when the legacy grid of the zip era was replaced (git history before that
 > date); revised 2026-10-22 from correlation to absolute prediction (MAE against the constant
@@ -36,15 +36,15 @@ Two diagnostics (§8) explain the figures: the missed tails are the regression t
 weak predictor, and the distribution of the pose energies around the minimum carries no
 affinity signal beyond the minimum and the ligand size.
 
-**The size-matched pair test (§10) shows that the ligand-size baseline is not one approach among
-several but the limit of what this benchmark can measure.** Asked which of two complexes binds
-more tightly, the best model is right for 67.8 % of all LP-PDBBind test pairs and the heavy-atom
-count alone for 67.7 % — the model *is* the shortcut. Restricted to pairs whose ligands have the
-same number of heavy atoms, every approach falls to 52–53 % against a chance baseline of 50 %, on
-pairs that differ by a factor of 170 in Kd. Over the labelled set, 97 % of the pairwise signal
-rewards ligand size and under 3 % is neutral to it. On the CASF-2016 core — the one evaluation set
-built to balance potency within a target — the same models reach 64–65 % at matched size. The
-conclusion (§11) is that the dataset has to change before the method does.
+**The ligand-size baseline is a property of the dataset, and §10 measures it there.** Over the
+6,708 labelled complexes the heavy-atom count correlates with pK at r = 0.443 and the median pK
+rises 3.4 units from the smallest size bin to the largest — the strongest single feature in the
+track, and the reason an atom count reaches 1.46 pK. It is also weak and local: a straight line in
+size explains 19.6 % of the pK variance, **77 % of the variance survives at an identical atom
+count**, the correlation inside the drug-like range of 18–38 atoms falls to 0.24, and ligand
+efficiency drops from 0.68 to 0.20 kcal/mol per heavy atom across the range. The trend is the
+fragment-to-drug composition of the benchmark, not a rule within a series, and since all seven
+interface terms are extensive, it is the axis a model fitted on these complexes is paid to find.
 
 ![affinity headline figure](../data/figures/affinity/headline_scatter.png)
 
@@ -670,20 +670,20 @@ binders and little else.
 
 ---
 
-## 10. The size-matched pair test (2026-12-18, `affinity.matched_pairs`)
+## 10. Ligand size against affinity in the benchmark (2026-12-21, `affinity.size_pk`)
 
 Every result above is reported against a **ligand-size baseline**, and on the headline cell that
 baseline is as good as anything built from the energy (1.46 against 1.45–1.49). Sections 6–9
-treated that as one approach among several. It is not: it is a statement about what the benchmark
-can measure at all, and this section tests it directly.
+treated that as one approach among several. It is also a property of the **dataset**, and this
+section measures it there, before any model: how does the experimental affinity of the complexes
+this track is trained and evaluated on depend on the size of the ligand?
 
-### 10.1 Why a matched design and not a partial correlation
-
-All seven interface terms are **extensive** — they grow with the number of atoms in contact — so
-the ligand's heavy-atom count cannot be separated from "quality of chemistry" inside the feature
-vector. Across the seven terms, a term's correlation with pK is almost exactly its correlation
-with ligand size (ρ = 0.93, r = 0.96 over the seven), and the three terms that are not size-coupled
-(`fa_elec`, `fa_pair`, `hbond_bb_sc`) are precisely the three that carry no signal:
+The question is forced by the features. All seven interface terms are **extensive** — they grow
+with the number of atoms in contact — so the ligand's heavy-atom count cannot be separated from
+"quality of chemistry" inside the feature vector. Across the seven terms, a term's correlation with
+pK is almost exactly its correlation with ligand size (r = 0.99, ρ = 0.96 over the seven pairs
+below, headline cell, n = 6,708), and the three terms that are not size-coupled (`fa_elec`,
+`fa_pair`, `hbond_bb_sc`) are precisely the three that carry no signal:
 
 | term | r with pK | r with heavy atoms |
 |---|---|---|
@@ -695,101 +695,75 @@ with ligand size (ρ = 0.93, r = 0.96 over the seven), and the three terms that 
 | `fa_pair` | +0.051 | +0.047 |
 | `fa_elec` | +0.031 | +0.087 |
 
-The partial correlations of §8.2 subtract the size contribution linearly, which is the assumption
-in doubt. The pair test removes the size axis from the **data** instead: it compares only
-complexes whose ligands have the same number of heavy atoms, and asks a binary question with a
-chance baseline of 50 %.
+A model fitted on these complexes is therefore rewarded for counting atoms to the extent that the
+labels reward it, and that is what the figure quantifies.
 
-> Given two complexes whose ligands have the same heavy-atom count, one of which binds more
-> tightly, does the score order them correctly?
+### 10.1 The figure
 
-No calibration, scale or intercept enters it, and a predictor cannot score by learning the mean
-affinity of a size class, because both members of a pair share it.
+![ligand size against pK](../data/figures/affinity/size_pk.png)
 
-**Protein identity is deliberately not matched.** The models never see the receptor sequence, so
-the only confound that needs removing is the one that is in the features. A within-target variant
-was built first and dropped: it answers the narrower lead-optimisation question, costs ~94 % of the
-pairs (88 target groups instead of 1,874 complexes) and is dominated by a few congeneric series —
-the largest single target supplied 41 % of its pairs.
+`data/figures/affinity/size_pk.png`, from `affinity.size_pk`: the 6,708 docked PDBbind complexes
+with an exact Kd or Ki label. **Panel A** — every complex, heavy-atom count against pK, with the
+least-squares line (the x values are integers, so they are jittered by ±0.4 atoms). **Panel B** —
+the pK distribution per heavy-atom bin: box = quartiles, whiskers = the 5th and 95th percentile,
+`n` under each bin.
 
-**Uncertainty is bootstrapped over complexes, not pairs.** A complex belongs to many pairs, so
-resampling pairs understates the interval badly; under a resample a pair's weight is the product
-of its two members' counts. On the within-target variant this correction moved the interval on the
-unmodified score from ±2.8 points to [49.1, 62.5].
+### 10.2 What it shows
 
-### 10.2 Result — headline cell, `kdki`, `apo_relax` · `perturb`, best pose, l1
+| quantity | value |
+|---|---|
+| Pearson r (heavy atoms, pK) | **0.443** (Spearman ρ 0.453) |
+| r² — the pK variance a straight line in size explains | **19.6 %** |
+| least-squares slope | 0.086 pK per heavy atom (0.117 kcal/mol at 298 K) |
+| SD of pK: overall / within a size bin | 2.00 / 1.78 |
+| share of the pK variance lying *between* the size bins | 20.8 % |
+| share surviving at an **identical** heavy-atom count | **77.0 %** |
+| Pearson r within the drug-like range (18–38 atoms, n = 4,373) | **0.242** |
+| median ligand efficiency, ≤ 10 atoms / > 50 atoms | 0.68 / 0.20 kcal/mol per heavy atom |
 
-Accuracy in percent [95 % CI]; `all` = every pair of the evaluation set, `matched` = identical
-heavy-atom count. Restricted to pairs that differ by more than 1 pK (a tenfold difference in Kd;
-median |ΔpK| of the matched pairs 2.24).
+Per bin (the full table with quartiles is in `data/figures/affinity/size_pk.md`):
 
-| | LP-PDBBind test (n = 1,874) | | CASF-2016 core (n = 271) | |
-|---|---|---|---|---|
-| | all (1,225,069 pairs) | matched (39,274) | all (27,386) | matched (759) |
-| ligand size | 67.7 [65.9, 69.6] | **50.0** | 74.2 [70.3, 77.9] | **50.0** |
-| interface delta | 62.2 [60.3, 63.8] | 52.0 [49.6, 54.4] | 72.1 [67.9, 76.0] | 63.9 [56.1, 71.9] |
-| reweighting | 65.3 [63.3, 67.2] | 52.1 [49.6, 54.5] | 78.2 [74.9, 81.2] | 65.2 [57.3, 73.1] |
-| reweighting + size | 67.8 [65.9, 69.6] | 52.7 [50.3, 55.1] | 77.9 [74.5, 80.9] | 64.2 [55.2, 72.5] |
+| heavy atoms | 8–10 | 11–15 | 16–20 | 21–25 | 26–30 | 31–35 | 36–40 | 41–50 | 51–96 |
+|---|---|---|---|---|---|---|---|---|---|
+| complexes | 382 | 869 | 1,025 | 1,292 | 1,181 | 895 | 513 | 447 | 104 |
+| median pK | 4.60 | 4.70 | 5.73 | 6.32 | 6.56 | 7.02 | 7.48 | 7.96 | 7.82 |
+| SD of pK | 1.69 | 1.76 | 1.87 | 1.83 | 1.64 | 1.73 | 1.80 | 1.97 | 1.76 |
+| median ligand efficiency | 0.68 | 0.50 | 0.43 | 0.38 | 0.32 | 0.29 | 0.27 | 0.24 | 0.20 |
 
-On the broad LP-PDBBind test set the best model scores **67.8 %** over all pairs and the ligand's
-heavy-atom count scores **67.7 %**. The model is not beating the shortcut, it *is* the shortcut.
-Hold size fixed and everything collapses to 52–53 %, on pairs that differ by a factor of 170 in
-Kd. The unmodified interface delta's interval includes 50.
+Three facts, and they pull in different directions:
 
-The other evaluation sets sit between: CleanSplit test (n = 151, 237 matched pairs) 58.6 / 62.4 /
-59.1 for score / reweighting / reweighting + size, CASF core outside the LP-PDBBind training and
-calibration sets (n = 109, 142 matched pairs) 58.5 / 59.2 / 54.9.
+1. **The trend is real and it is the strongest single feature in the track.** The median pK rises
+   3.4 units from the smallest to the largest bin, monotonically except for the last (n = 104). An
+   atom count alone reaches MAE 1.46 pK on the headline cell (§6.2) — better than the calibrated
+   interface delta's 1.49 — and this is why.
+2. **It is weak as a predictor.** The line explains 19.6 % of the pK variance and the residual SD
+   is 1.79 against an overall 2.00. Every bin spans 5–6 pK units between its 5th and 95th
+   percentile; the boxes of neighbouring bins overlap almost completely, and **77 % of the pK
+   variance survives at an identical heavy-atom count**. Size orders the benchmark; it does not
+   determine any single complex.
+3. **It is a composition axis, not a local law.** Ligand efficiency falls monotonically from
+   0.68 kcal/mol per heavy atom below 10 atoms to 0.20 above 50 — adding atoms buys steadily less
+   per atom — and inside the drug-like range of 18–38 atoms the correlation drops from 0.44 to
+   **0.24**. What the slope describes is the span of the set, from crystallographic fragments to
+   drug-sized ligands, not a rule that holds within a series.
 
-### 10.3 How dominant is the shortcut in the data?
+***(interpretation)*** PDBbind is a collection of solved structures, not a designed affinity
+series: every ligand in it is a co-crystallised binder that fills its pocket, so a larger ligand
+has more contacts and a stronger measured constant, and the fragments at the bottom of the range
+are the weak binders by construction. A model trained on it to minimise an error in pK can take
+that axis and reach the accuracy reported in §6, and the extensive terms make it easy to take. The
+20 % of variance size explains is also the ceiling it offers — and §6 shows the energy terms add
+little beyond it.
 
-All 22,463,687 pairs of the 6,708 labelled complexes, no split. `size_concordance` is the pairwise
-accuracy a model reaches by learning nothing but the heavy-atom count.
-
-| | share of all pairs | size_concordance |
-|---|---|---|
-| all pairs | 100 % | **65.6 %** |
-| identical heavy-atom count | **2.87 %** | 50.0 % |
-| within 1 atom | 8.5 % | 51.1 % |
-| within 2 atoms | 14.1 % | 51.9 % |
-| within 3 atoms | 19.5 % | 52.6 % |
-| within 5 atoms | 29.9 % | 54.1 % |
-
-**This is the core fact.** Roughly 97 % of the pairwise training signal rewards ligand size, and
-under 3 % of it is neutral to size and therefore able to punish the shortcut. A learner minimising
-a loss over these pairs will take the size axis, and the counterexamples are too few to pull it
-off. The contrast *exists* in the data — 78 % of the pK variance survives at fixed atom count —
-but it has almost no weight.
-
-### 10.4 The CASF contrast, and what does not explain it
-
-The matched-size accuracy is 52 % on the broad LP-PDBBind test set and 60–65 % on every
-CASF-core evaluation. Three controls on the LP-PDBBind test set (one-off, reproducible with
-`affinity.matched_pairs.pair_accuracy` on a filtered frame):
-
-- **Not sample size.** 40 random 271-complex subsets — the size of a CASF-core evaluation — give
-  a mean matched accuracy of 51.8 % for the interface delta, range 46.4–57.6 %. The CASF-core
-  value of 63.9 % lies outside that range.
-- **Not structure resolution**, which runs the other way: 0–1.8 Å 45.4 % [42.3, 48.2] (below
-  chance, unexplained), 1.8–2.0 Å 51.8 %, 2.0–2.5 Å 62.2 % [56.5, 67.2].
-- **Not the publication era**: 51–54 % in every year band. By measurement type, Kd 53.9 % and
-  Ki 49.2 %.
-
-**Reading (interpretation).** What distinguishes the CASF core is its construction — about five
-ligands per target chosen to span at least four log units of affinity — so its matched-size pairs
-are largely *within target* and deliberately spread in potency. That is the design under which the
-energy function discriminates and the atom count cannot. It is the same message as §6.6 and §9
-reaching higher numbers on the curated sets, now in a form that does not depend on calibration.
-The 45.4 % at high resolution is not understood and should not be built on.
-
-### 10.5 How to run
+### 10.3 How to run
 
 ```bash
-uv run python -m affinity.matched_pairs        # ~20 s
+uv run python -m affinity.size_pk        # ~10 s
 ```
 
-→ `data/affinity/matched_pairs/{results.csv, shortcut.csv, config.json}` and the tables in
-`data/figures/affinity/matched_pairs.md`. Options: `--label-set`, `--pool`, `--aggregation`,
-`--loss`, `--tolerances 0 2`, `--min-dpk 0 1`, `--n-boot`.
+→ `data/affinity/size_pk/{bins.csv, complexes.csv, config.json}` and
+`data/figures/affinity/{size_pk.md, size_pk.png}`. Options: `--label-set kdki|kd|ki|ic50`,
+`--bins` (the upper edges of the panel-B bins), `--set`, `--no-figure`.
 
 ---
 
@@ -800,21 +774,23 @@ uv run python -m affinity.matched_pairs        # ~20 s
 1. **The interface delta does not predict binding affinity in absolute terms.** 1.49 pK against a
    constant predictor's 1.56 on the headline cell; a reweighting of the seven terms reaches
    1.45–1.46 and threshold classifiers 1.43.
-2. **Almost all of that is ligand size.** The heavy-atom count alone reaches 1.46 pK and 67.7 %
-   pairwise accuracy, against the best model's 1.45 and 67.8 %. At matched size the models fall
-   to 52–53 % on the broad test set.
-3. **The benchmark, not only the method, is responsible.** 97 % of PDBbind's pairwise signal
-   rewards the atom count and under 3 % is neutral to it, so the shortcut is what a learner is
-   paid to find. On the one evaluation set built to balance potency within a target — the
-   CASF-2016 core — the ordering flips and the energy discriminates at matched size (64 %).
+2. **The ligand-size baseline matches it.** The heavy-atom count alone reaches 1.46 pK against the
+   best model's 1.45, and all seven terms are extensive, so size and interaction quality cannot be
+   separated inside the feature vector.
+3. **That baseline is a property of the benchmark** (§10). Size correlates with pK at r = 0.443
+   over the labelled complexes and the median pK rises 3.4 units across the size range, but a line
+   in size explains only 19.6 % of the variance, 77 % survives at an identical atom count, and
+   within the drug-like range of 18–38 atoms the correlation falls to 0.24. The axis the models
+   find is the fragment-to-drug composition of a collection of solved structures.
 
 **The conclusion for future work is that the dataset has to change before the method does.**
-Training a binding-affinity model on PDBbind alone optimises an atom counter, and no reweighting,
-tree, threshold stack or network changes that, because the loss is dominated by pairs in which
-size and affinity agree. What is needed is potency variation at fixed size, at volume and under
-consistent assay conditions — which is what large-scale assay collections (ChEMBL, PubChem
-BioAssay) hold and what PDBbind, with 6,708 labelled complexes over 3,783 targets, 77 % of which
-contribute a single complex and none of which contributes a measured non-binder, cannot supply.
+Training a binding-affinity model on PDBbind alone fits the composition axis of §10 — the one
+feature the extensive terms expose most readily — and no reweighting, tree, threshold stack or
+network changes that, because the set holds too little potency variation at fixed size to pull a
+fit away from it. What is needed is that variation, at volume and under consistent assay
+conditions — which is what large-scale assay collections (ChEMBL, PubChem BioAssay) hold and what
+PDBbind, with 6,708 labelled complexes over 3,783 targets, 77 % of which contribute a single
+complex and none of which contributes a measured non-binder, cannot supply.
 
 ### 11.2 Outlook — affinity as the objective makes structural correctness optional
 
@@ -841,10 +817,10 @@ Two limits on that outlook, both measured here:
   pose-energy distribution statistics of §8.2 carry partial ρ within ±0.07 given size and
   minimum. A *learned* set-level model over the full pose ensemble is a different object and is
   untested here, but hand-designed summaries of a fixed linear score have come up empty.
-- **The shortcut survives the ensemble.** The location of a run's energy distribution scales with
-  ligand size exactly as its minimum does, so an ensemble model trained on PDBbind would find the
-  same shortcut waiting. The ensemble question and the dataset question are independent, and the
-  dataset is the binding constraint on both.
+- **The size axis survives the ensemble.** The location of a run's energy distribution scales with
+  ligand size exactly as its minimum does, so an ensemble model trained on PDBbind would meet the
+  same composition axis (§10). The ensemble question and the dataset question are independent, and
+  the dataset is the binding constraint on both.
 
 ### 11.3 The question this opens
 
