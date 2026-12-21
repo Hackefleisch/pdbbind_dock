@@ -28,6 +28,11 @@ file(s) it documents.
   pairwise symmetry-corrected ligand RMSD, greedy leader clustering, the basin and run tables
   and their descriptive statistics, and the test of the basin statistics against pK (source:
   [`affinity/basins.py`](../affinity/basins.py), [`affinity/basin_test.py`](../affinity/basin_test.py)).
+- [affinity.md](affinity.md) §10–§11 — the **size-matched pair test** and the conclusion of
+  Track 3: all seven terms are extensive, so the ligand-size axis is removed from the *data*
+  rather than from the model; what the benchmark can measure at all, and why the dataset has to
+  change before the method does (source:
+  [`affinity/matched_pairs.py`](../affinity/matched_pairs.py)).
 
 ## Paper 1 (characterisation of RosettaLigand)
 

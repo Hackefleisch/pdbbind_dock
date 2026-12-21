@@ -62,6 +62,7 @@ affinity/                Track 3 — score vs. affinity (S7): the interface delt
   basins.py              A.3 step 2a: pairwise ligand RMSD + leader clustering per docking run -> data/affinity/basins/
   basin_test.py          A.3 step 2a test: basin statistics vs pK (partial correlations + affinity grid) -> data/affinity/basin_test/
   ordinal.py             threshold classifiers P(pK >= t), t = 3..10: distribution median, probabilistic lower bound, AUC per threshold -> data/affinity/ordinal/
+  matched_pairs.py       the size-matched pair test: pairwise accuracy at equal heavy-atom count + shortcut dominance -> data/affinity/matched_pairs/
 start_dependency/        Josephine Eboh's starting-position study (imported 2026-12-08)
   data.py                design (6 complexes x 2 variants x 2 directions), her score-file reader, loaders, success rates
   ligand.py              crystal-ligand reference + atom map -> the symmetry-corrected rmsd_to_crystal her protocol never computed
@@ -277,6 +278,25 @@ test complexes, l1 fits.
   MAE vs reweighting + size): LP-PDBBind 1.433 vs 1.448, with the basin count 1.424; CASF core 1.356 /
   1.308 vs 1.370; CleanSplit 1.412 / 1.365 vs 1.454; r unchanged without the count, +0.01–0.05 with it;
   AUC per threshold 0.87 (pK 3) → 0.64 (pK 7) on LP-PDBBind.
+- `matched_pairs.py` — **the size-matched pair test** (2026-12-18,
+  [docs/affinity.md](docs/affinity.md) §10, fact sheet §8.6): the seven terms are all *extensive*,
+  so ligand size cannot be separated from interaction quality inside the feature vector; this
+  removes the size axis from the **data** instead of from the model. Over pairs of held-out
+  complexes whose ligands have the same heavy-atom count, does the score put the tighter binder
+  first (chance = 50 %)? Protein identity is deliberately **not** matched (the models never see
+  the receptor; a within-target variant was built first and dropped — narrower question, 94 % of
+  the pairs lost, dominated by a few congeneric series). Intervals bootstrap over **complexes**,
+  not pairs (a pair's weight under a resample is the product of its two members' counts — on
+  pairs the interval is far too narrow). Also `shortcut.csv`: over all 22.5 M pairs of the labelled
+  set, how often the size ordering already agrees with the affinity ordering, per size tolerance.
+  `uv run python -m affinity.matched_pairs` (~20 s) → `data/affinity/matched_pairs/{results.csv,
+  shortcut.csv, config.json}`, `data/figures/affinity/matched_pairs.md`. Result: on the LP-PDBBind
+  test set the best model gets 67.8 % of all pairs and the heavy-atom count alone 67.7 % — the
+  model *is* the shortcut; at matched size everything falls to 52–53 % (unmodified score's CI
+  includes 50) on pairs differing by > 1 pK. 97 % of the pairwise signal rewards size, < 3 % is
+  neutral to it. On the CASF-2016 core (≈ 5 ligands per target spanning ≥ 4 log units) the same
+  models reach 64–65 % at matched size; controls rule out sample size, resolution and era.
+  **Conclusion for the track: the dataset has to change before the method does.**
 - Result (2026-10-22, headline cell, MAE in pK): constant 1.56, unmodified 1.49, ligand size
   1.46, reweighted 1.45–1.46; the 95 % lower bound sits 2.4 pK below the prediction and certifies
   a 10 µM binder for ~10 % of the complexes; the best hit (1.54) and the relaxed holo complex
@@ -387,6 +407,7 @@ SLURM scripts expect the same names under `$WORKSPACE/data/`.
 | `ranking/degeneracy/`, `ranking/degeneracy_total/` | 530 M each | S6 tables of `ranking.degeneracy` (interface-delta terms / raw totals): `runs.parquet`, `poses.parquet` (one row per pose of every perturb run with a hit), `summary.{csv,md}`. |
 | `affinity/` | 27 M | Track 3 (`affinity.train`): `features.parquet` (per complex × pool × aggregation: the aggregated terms, interface delta, RMSD), `labels.csv`, `baseline_all.csv`, `results.csv`, `weights.csv` + `.wts`, `predictions.parquet`, `results.{json,md}`, `train.log`. |
 | `affinity/ordinal/` | 5 M | the threshold-classifier family (`affinity.ordinal`): `results.csv`, `auc.csv`, `predictions.parquet` (per test complex: median / mean / lower bound and the eight probabilities per family × feature set), `config.json`. |
+| `affinity/matched_pairs/` | small | the size-matched pair test (`affinity.matched_pairs`): `results.csv` (accuracy + bootstrap CI per split × eval set × tolerance × comparator), `shortcut.csv` (size concordance and the share of pairs per tolerance over the whole labelled set), `config.json`. |
 | `affinity/basin_test/`, `affinity/basin_test_c3_4/` | 14 M each | the step 2a test (`affinity.basin_test`) at 1–2 Å and at 3–4 Å: `basin_features.parquet` (per labelled complex × pool × cutoff), `correlations.csv`, `matched.csv`, `grid_results.csv`, `grid_predictions.parquet`, `config.json`, `basin_test.log`. |
 | `affinity/basins_c3_4/` | 475 M | the 3 and 4 Å re-clustering of the stored run (`affinity.basins --from-matrices`): `poses`, `basins`, `runs` parquet, `summary.{csv,md}`, `config.json`; no matrices. |
 | `affinity/basins/` | 4.0 G | A.3 step 2a (`affinity.basins`): `poses.parquet` (basin id per pose and cutoff), `basins.parquet` (one row per basin), `runs.parquet` (one row per run × cutoff), `rmsd/<set>.h5` (the condensed pairwise ligand RMSD matrices, float16, 3.1 G for PDBbind), `summary.{csv,md}`, `config.json`, `basins.log`. |

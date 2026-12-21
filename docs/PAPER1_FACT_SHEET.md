@@ -1164,7 +1164,108 @@ count at 0.83 / 0.65 / 0.70. ***(interpretation)*** The energy separates weak fr
 binders (mostly small ligands) and little else: telling a µM from a nM binder is near chance
 (0.64 at pK 7), and the raw interface delta trails the raw atom count at every threshold.
 
-### 8.6 Caveats for Track 3
+### 8.6 The size-matched pair test — what the benchmark can measure at all
+
+Source: `affinity.matched_pairs` (2026-12-18); tables in
+`data/figures/affinity/matched_pairs.md`, documented in [affinity.md](affinity.md) §10.
+
+Every approach above is reported against a ligand-size baseline, and on the headline cell that
+baseline is as good as anything built from the energy. This test asks whether anything else is
+being measured at all. All seven interface terms are **extensive** — they grow with the number of
+atoms in contact — so ligand size cannot be separated from interaction quality *inside* the
+feature vector: over the seven terms, a term's correlation with pK is almost exactly its
+correlation with ligand size (ρ = 0.93, r = 0.96), and the three terms that are not size-coupled
+(`fa_elec`, `fa_pair`, `hbond_bb_sc`) are exactly the three that carry no signal. A partial
+correlation assumes the size contribution is linear and subtractable, which is the assumption in
+doubt; **matching removes the size axis from the data instead, and assumes nothing.**
+
+The question has a chance baseline of 50 %: *given two complexes whose ligands have the same
+heavy-atom count, one of which binds more tightly, does the score order them correctly?* No
+calibration enters it, and the mean affinity of a size class cannot help, because both members of
+a pair share it. Protein identity is deliberately **not** matched — the models never see the
+receptor sequence, so the only confound needing removal is the one that is in the features.
+Intervals are bootstrapped over **complexes**, not pairs: a complex belongs to many pairs, so
+under a resample a pair's weight is the product of its two members' counts.
+
+Accuracy in %, pairs differing by more than 1 pK (tenfold in Kd; median |ΔpK| of the matched
+pairs 2.24):
+
+| | LP-PDBBind test, all pairs | LP-PDBBind test, **matched** | CASF core, all pairs | CASF core, **matched** |
+|---|---|---|---|---|
+| pairs | 1,225,069 | 39,274 | 27,386 | 759 |
+| ligand size | 67.7 [65.9, 69.6] | **50.0** | 74.2 [70.3, 77.9] | **50.0** |
+| interface delta | 62.2 [60.3, 63.8] | 52.0 [49.6, 54.4] | 72.1 [67.9, 76.0] | 63.9 [56.1, 71.9] |
+| reweighting | 65.3 [63.3, 67.2] | 52.1 [49.6, 54.5] | 78.2 [74.9, 81.2] | 65.2 [57.3, 73.1] |
+| reweighting + size | 67.8 [65.9, 69.6] | 52.7 [50.3, 55.1] | 77.9 [74.5, 80.9] | 64.2 [55.2, 72.5] |
+
+**On the broad test set the best model scores 67.8 % and counting heavy atoms scores 67.7 %.** At
+matched size everything falls to 52–53 %, and the unmodified interface delta's interval includes
+chance. CleanSplit test (n = 151) and the CASF core outside LP-PDBBind train+val (n = 109) sit
+between, at 54.9–62.4 % matched (the reweighting reaches 62.4 % on CleanSplit, 59.2 % on the CASF
+subset; adding the size to it costs 3–5 points there).
+
+**How dominant the shortcut is in the data** — all 22,463,687 pairs of the 6,708 labelled
+complexes, no split. `size_concordance` = the pairwise accuracy reached by learning nothing but
+the heavy-atom count:
+
+| | share of all pairs | size_concordance |
+|---|---|---|
+| all pairs | 100 % | **65.6 %** |
+| identical heavy-atom count | **2.87 %** | 50.0 % |
+| within 1 / 2 / 3 / 5 atoms | 8.5 / 14.1 / 19.5 / 29.9 % | 51.1 / 51.9 / 52.6 / 54.1 % |
+
+Roughly **97 % of the pairwise signal rewards ligand size and under 3 % is neutral to it**. The
+contrast does exist in the data — 78 % of the pK variance survives at fixed atom count — but it
+carries almost no weight in any loss summed over pairs.
+
+**The CASF contrast, and three controls that do not explain it** (LP-PDBBind test set, matched,
+ΔpK > 1): not sample size — 40 random 271-complex subsets give a mean of 51.8 % (range
+46.4–57.6) for the interface delta, and the CASF value of 63.9 % lies outside that range; not
+resolution, which runs the other way (0–1.8 Å: 45.4 % [42.3, 48.2], below chance and unexplained;
+2.0–2.5 Å: 62.2 %); not publication era (51–54 % in every band; Kd 53.9 %, Ki 49.2 %).
+
+***(interpretation)*** What distinguishes the CASF-2016 core is its construction — about five
+ligands per target chosen to span at least four log units — so its matched-size pairs are largely
+within target and deliberately spread in potency. That is the design under which the energy
+discriminates and the atom count cannot.
+
+### 8.7 Outlook — affinity as the objective makes structural correctness optional
+
+*Marked as outlook: a reading of the results above plus a prerequisite, not a plan and not a
+result.*
+
+Using assay data for a structure-based model looks like it requires solving the pose problem
+first, since a measurement has no structure attached. Two measured facts say it does not:
+
+- **The correct pose is not the better predictor.** On the headline cell the best *hit* — the
+  oracle pose perfect ranking would select — gives MAE 1.536 and r 0.280 (n = 1,718, the
+  complexes that have a hit) against 1.492 and r 0.308 for the lowest-energy pose over all 1,874.
+  Solving Track 2's ranking failure would buy nothing for affinity.
+- **A meaningful structure is among the samples anyway.** A pose within 2 Å is present in 88.5 %
+  of `apo_relax · perturb` runs while the score puts it first in only 53.1 % (§5.3).
+
+***(interpretation)*** If affinity is the training objective, structural correctness need not be a
+quality gate: generate an ensemble, aggregate over it, lose nothing measurable, and the structural
+correctness question no longer has to be answered per compound before assay data can be used.
+
+Two measured limits travel with that reading: **fixed aggregations gain nothing** (mean over
+negative-interface-delta poses 1.519, mean of the best ten 1.511, both worse than the best pose's
+1.492; the distribution statistics of §8.4 carry partial ρ within ±0.07 given size and minimum) —
+a *learned* set-level model is a different object and is untested here; and **the shortcut
+survives the ensemble**, since a run's energy distribution shifts with ligand size exactly as its
+minimum does. The ensemble question and the dataset question are independent, and §8.6 says the
+dataset is the binding constraint on both.
+
+**The question this opens, which this project cannot answer:** *can docking discard non-binders,
+or does it force every ligand into a position that looks good?* PDBbind contains no non-binders —
+every complex here is a crystallised binder and the sampler was never asked to fail. The protocol
+optimises each ligand into the pocket and reports the best of 300 trajectories, with no mechanism
+for returning "this does not bind". If the best-pose energy is systematically good for true
+non-binders too, an affinity model trained on docked ensembles would be overconfident in exactly
+the screening regime that matters. Measuring this on complexes with measured inactives is a
+prerequisite for the ensemble proposal, not a detail of it.
+
+### 8.8 Caveats for Track 3
 
 - PDBbind's label noise (different assays and laboratories) bounds the attainable MAE above zero,
   but **not at 1.5 pK**. Inter-laboratory reproducibility of published pK values is about 0.5 pK
@@ -1172,11 +1273,14 @@ binders (mostly small ligands) and little else: telling a µM from a nM binder i
 - **The split decides the number**, so cross-paper comparisons need the same split. HAC and
   CleanSplit test sets are small (271 / 151, intervals ±0.13–0.2 pK) and their calibration sets
   smaller (103 / 513).
-- **The ligand-size baseline is a property of PDBbind**: every docked ligand is a co-crystallised
-  binder that fills its pocket, so a bigger ligand has more contacts and a stronger energy.
-  Whether that relation survives for diverse ligands on a shared receptor is untested here. The
-  CASF core — built from ligand clusters per target — is the first in-data hint that it does not:
-  there the size gains nothing over the score.
+- **The ligand-size baseline is a property of PDBbind**, and §8.6 measures how far it reaches:
+  every docked ligand is a co-crystallised binder that fills its pocket, so a bigger ligand has
+  more contacts and a stronger energy. The relation is not a local "bigger binds better" law —
+  ligand efficiency falls from 0.68 kcal/mol per heavy atom below 10 atoms to 0.19 above 50, the
+  correlation with pK drops from +0.44 over the full range to +0.22 within the drug-like range of
+  18–38 atoms, and at matched size the larger ligand is the stronger binder only 50–53 % of the
+  time. It is the fragment-to-drug composition axis of the set, and it dominates the pairwise
+  signal (97 % of pairs, §8.6).
 - Inequalities (`<`, `>`, `~`) are dropped; one set of exact labels only.
 - The stored `idelta_score` of five relax reference seeds (`2f5t`, `3cr5`, `3gk4`, `5er4`, `3cr4`)
   and one crystal row is corrupt (values down to −4.6e8 with sane terms); the seed pools therefore
@@ -1243,8 +1347,12 @@ Listed so that the manuscript does not over-claim. These are **not** plans.
   score; Transform returns the best pose of a 500-step walk on a grid score, followed by one
   HighResDocker cycle and minimisation.
 - **No per-target affinity evaluation.** The complexes carry no protein identifier in the
-  extraction, so a within-target MAE (which would test the size baseline directly) was not
-  computed.
+  extraction, so a within-target MAE was not computed. (The ligand-size baseline itself *is* now
+  tested directly, by the size-matched pair test of §8.6, which needs no protein identifier.)
+- **No non-binders anywhere in the corpus.** Every complex is a crystallised binder with a
+  measured affinity; nothing here says what the protocol or the energy does with a compound that
+  does not bind, so no statement about screening, enrichment or false-positive rate is supported
+  (§8.7).
 - **Track 1 figures** (success-vs-N, any-hit vs Top-1, rank-of-first-hit density) are not
   generated; the tables exist.
 - **Josephine's study has no pose files here.** Her score tables, the ligand heavy-atom
@@ -1261,7 +1369,7 @@ Listed so that the manuscript does not over-claim. These are **not** plans.
   package name, download date and citation (§1.1); the PDBbind v2020 citation; the Leak-Proof
   PDBBind reference behind the rare-element rule (§1.2); the PoseBusters paper's baseline numbers
   and their exact conditions; the CASF-2016 scoring-power numbers of classical functions; and the
-  ≈ 0.5 pK inter-laboratory reproducibility figure (§8.6).
+  ≈ 0.5 pK inter-laboratory reproducibility figure (§8.8).
 - **Not computed, so not claimable as a bound:** the exact Top-1 ceiling of a linear scorer per
   run (the LP feasibility question of §7.6).
 
@@ -1287,3 +1395,5 @@ Listed so that the manuscript does not over-claim. These are **not** plans.
 | §8.2, §8.3 affinity | `uv run python -m affinity.train` / `.report` / `.diagnostics`; `data/affinity/results.csv` |
 | §8.4 basins | `uv run python -m affinity.basins` then `affinity.basin_test`; `data/affinity/basins*/summary.csv` |
 | §8.5 threshold classifiers | `uv run python -m affinity.ordinal`; `data/figures/affinity/ordinal.md` |
+| §8.6 size-matched pairs | `uv run python -m affinity.matched_pairs`; `data/affinity/matched_pairs/{results,shortcut}.csv`, `data/figures/affinity/matched_pairs.md` |
+| §8.7 pose aggregations | `data/affinity/results.csv`, rows with `aggregation` in `best / best_hit / mean10 / mean` |
