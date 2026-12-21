@@ -702,11 +702,16 @@ labels reward it, and that is what the figure quantifies.
 
 ![ligand size against pK](../data/figures/affinity/size_pk.png)
 
-`data/figures/affinity/size_pk.png`, from `affinity.size_pk`: the 6,708 docked PDBbind complexes
-with an exact Kd or Ki label. **Panel A** — every complex, heavy-atom count against pK, with the
-least-squares line (the x values are integers, so they are jittered by ±0.4 atoms). **Panel B** —
-the pK distribution per heavy-atom bin: box = quartiles, whiskers = the 5th and 95th percentile,
-`n` under each bin.
+**Ligand size against affinity in the docked PDBbind complexes** (exact Kd + Ki labels,
+n = 6,708). **A** — every complex, heavy-atom count against pK, with the least-squares line; the
+counts are integers, so x is jittered by ±0.4 atoms. r = 0.44, ρ = 0.45, r² = 0.20; slope 0.086 pK
+per heavy atom; SD of pK about the line 1.79. **B** — the pK distribution per heavy-atom bin:
+box = quartiles with the median, whiskers = the 5th and 95th percentile, `n` under each bin. The
+median pK rises 3.4 units across the bins; the SD of pK is 2.00 overall and 1.78 within a bin, so
+21 % of the variance lies between the bins.
+
+The figure carries no title and no annotation by design — `affinity.size_pk` writes the same
+caption next to it in `data/figures/affinity/size_pk.md`, and the numbers are tabulated in §10.2.
 
 ### 10.2 What it shows
 

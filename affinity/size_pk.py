@@ -113,6 +113,7 @@ def statistics(d: pd.DataFrame, edges=BIN_EDGES, drug_like=(18, 38)) -> dict:
         "slope_pk_per_atom": float(fit.slope), "intercept": float(fit.intercept),
         "kcal_per_atom": float(RT_LN10 * fit.slope),
         "pk_sd": float(y.std(ddof=1)),
+        "residual_sd": float(np.std(y - fit.intercept - fit.slope * x, ddof=2)),
         "within_bin_sd": float(np.sqrt(within)),
         "between_bin_variance_share": float(1 - within / y.var(ddof=1)),
         "within_exact_count_variance_share": float(within_exact / y.var(ddof=1)),
@@ -124,9 +125,12 @@ def statistics(d: pd.DataFrame, edges=BIN_EDGES, drug_like=(18, 38)) -> dict:
 
 
 # ---------------------------------------------------------------------------
-def figure(d: pd.DataFrame, out: Path, label_set: str = HEADLINE_LABELS, edges=BIN_EDGES,
-           seed: int = 0) -> Path:
-    """Panel A: every complex with the least-squares line. Panel B: pK per size bin as a box plot."""
+def figure(d: pd.DataFrame, out: Path, edges=BIN_EDGES, seed: int = 0) -> Path:
+    """Panel A: every complex with the least-squares line. Panel B: pK per size bin as a box plot.
+
+    Deliberately bare: no title, no annotation, panel letters only — everything else belongs in
+    the caption, which ``main`` writes into ``size_pk.md`` next to it.
+    """
     st, t = statistics(d, edges), bin_table(d, edges)
     x, y = d["ligand_n_heavy"].to_numpy(float), d["pk"].to_numpy(float)
     fig, (ax_a, ax_b) = plt.subplots(1, 2, figsize=(11.4, 4.4), facecolor=SURFACE,
@@ -140,12 +144,7 @@ def figure(d: pd.DataFrame, out: Path, label_set: str = HEADLINE_LABELS, edges=B
     ax_a.plot(xs, st["intercept"] + st["slope_pk_per_atom"] * xs, color=INK, linewidth=1.8)
     ax_a.set_xlabel("ligand heavy atoms")
     ax_a.set_ylabel("experimental pK")
-    ax_a.set_title("A   every complex, with the least-squares line", fontsize=9.5, loc="left")
-    ax_a.text(0.97, 0.05,
-              f"r = {st['pearson_r']:.2f},  ρ = {st['spearman_rho']:.2f},  r² = {st['r_squared']:.2f}\n"
-              f"{st['slope_pk_per_atom']:.3f} pK per heavy atom\n"
-              f"SD of pK about the line {np.std(y - st['intercept'] - st['slope_pk_per_atom'] * x, ddof=2):.2f}",
-              transform=ax_a.transAxes, ha="right", va="bottom", fontsize=8.5, color=INK2)
+    ax_a.set_title("A", fontsize=11, fontweight="bold", loc="left")
 
     # B — the distribution per size bin
     _style(ax_b)
@@ -157,21 +156,12 @@ def figure(d: pd.DataFrame, out: Path, label_set: str = HEADLINE_LABELS, edges=B
         for line in bp[part]:
             line.set(color=color, linewidth=1.6 if part == "medians" else 1.1)
     ax_b.set_xticks(range(1, len(groups) + 1),
-                    [f"{b}\nn = {n:,}" for b, n in zip(t["bin"], t["n"])], fontsize=8, linespacing=1.5)
+                    [f"{b}\nn = {n:,}" for b, n in zip(t["bin"], t["n"])], fontsize=7.5, linespacing=1.6)
     ax_b.set_xlabel("ligand heavy atoms")
     ax_b.set_ylabel("experimental pK")
     ax_b.set_ylim(0, max(14.5, float(y.max()) + 0.5))
-    ax_b.set_title("B   pK per size bin (box = quartiles, whiskers = 5–95 %)",
-                   fontsize=9.5, loc="left")
-    ax_b.text(0.03, 0.97,
-              f"median pK rises {t['pk_median'].max() - t['pk_median'].min():.1f} across the bins\n"
-              f"SD of pK overall {st['pk_sd']:.2f}, within a bin {st['within_bin_sd']:.2f}\n"
-              f"{100 * st['between_bin_variance_share']:.0f} % of the variance lies between the bins",
-              transform=ax_b.transAxes, ha="left", va="top", fontsize=8.5, color=INK2)
+    ax_b.set_title("B", fontsize=11, fontweight="bold", loc="left")
 
-    fig.suptitle(f"Ligand size against affinity in the docked PDBbind complexes "
-                 f"({LABEL_SET_LABELS[label_set]} labels, n = {st['n']:,})",
-                 fontsize=9.5, color=INK2)
     fig.tight_layout()
     path = out / "size_pk.png"
     fig.savefig(path, dpi=200, facecolor=SURFACE, bbox_inches="tight")
@@ -199,7 +189,7 @@ def main(argv=None):
     st, t = statistics(d, edges), bin_table(d, edges)
     t.to_csv(args.out_dir / "bins.csv", index=False)
     d.to_csv(args.out_dir / "complexes.csv", index=False)
-    fig_path = None if args.no_figure else figure(d, args.figures, args.label_set, edges, args.seed)
+    fig_path = None if args.no_figure else figure(d, args.figures, edges, args.seed)
 
     md = ["# Ligand size against affinity in the benchmark (`affinity.size_pk`)", "",
           f"{LABEL_SET_LABELS[args.label_set]} labels of the complete docked "
@@ -213,9 +203,19 @@ def main(argv=None):
           "measured before any model.", ""]
     if fig_path is not None:
         md += [f"![ligand size against pK]({fig_path.name})", "",
-               "Panel A: every complex with the least-squares line (x jittered by ±0.4 atoms, the counts "
-               "are integers). Panel B: the pK distribution per heavy-atom bin — box = quartiles, "
-               "whiskers = the 5th and 95th percentile.", ""]
+               f"**Ligand size against affinity in the docked {SET_LABELS.get(args.set_name, args.set_name)} "
+               f"complexes** ({LABEL_SET_LABELS[args.label_set]} labels, n = {st['n']:,}). "
+               f"**A** — every complex, heavy-atom count against pK, with the least-squares line; the "
+               f"counts are integers, so x is jittered by ±0.4 atoms. r = {st['pearson_r']:.2f}, "
+               f"ρ = {st['spearman_rho']:.2f}, r² = {st['r_squared']:.2f}; slope "
+               f"{st['slope_pk_per_atom']:.3f} pK per heavy atom; SD of pK about the line "
+               f"{st['residual_sd']:.2f}. **B** — the pK distribution per heavy-atom bin: box = "
+               f"quartiles with the median, whiskers = the 5th and 95th percentile, `n` under each "
+               f"bin. The median pK rises {t['pk_median'].max() - t['pk_median'].min():.1f} units "
+               f"across the bins; the SD of pK is {st['pk_sd']:.2f} overall and "
+               f"{st['within_bin_sd']:.2f} within a bin, so "
+               f"{100 * st['between_bin_variance_share']:.0f} % of the variance lies between the "
+               f"bins.", ""]
     md += ["## The relation", "",
            f"| quantity | value |", "|---|---|",
            f"| complexes | {st['n']:,} |",

@@ -283,10 +283,12 @@ test complexes, l1 fits.
   so ligand size cannot be separated from interaction quality inside the feature vector; this
   characterises the size axis in the **data**, before any model, on the complexes the track is
   trained and evaluated on (docked PDBbind, exact Kd + Ki, n = 6,708). Two-panel figure
-  `size_pk.png`: **A** every complex, heavy-atom count vs pK, with the least-squares line (x
-  jittered, the counts are integers); **B** the pK distribution per heavy-atom bin as a box plot
-  (quartiles, 5–95 % whiskers, n per bin). The table carries the per-bin quantiles and median
-  ligand efficiency plus the variance decomposition (between-bin vs within-bin).
+  `size_pk.png`, deliberately **bare** — no title, no in-figure annotation, panel letters only;
+  the caption carrying the statistics is written beside it in `size_pk.md` (keep it that way):
+  **A** every complex, heavy-atom count vs pK, with the least-squares line (x jittered, the
+  counts are integers); **B** the pK distribution per heavy-atom bin as a box plot (quartiles,
+  5–95 % whiskers, n per bin). The table carries the per-bin quantiles and median ligand
+  efficiency plus the variance decomposition (between-bin vs within-bin).
   `uv run python -m affinity.size_pk` (~10 s) → `data/affinity/size_pk/{bins.csv, complexes.csv,
   config.json}`, `data/figures/affinity/{size_pk.md, size_pk.png}`; options `--label-set`,
   `--bins`, `--set`, `--no-figure`. Result: r = 0.443 (ρ 0.453), 0.086 pK per heavy atom, the
