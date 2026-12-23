@@ -25,6 +25,7 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+from scipy.special import gammaln
 
 from .constants import EXTRACT_DIR, OUTPUT_DIR
 
@@ -65,10 +66,10 @@ COLUMN_LEGEND = [
     ("top5", "percent of complexes with a hit among the 5 best-ranked poses"),
     ("top10", "percent of complexes with a hit among the 10 best-ranked poses"),
     ("N=k", "estimated sampling success at a smaller budget: with k trajectories instead of 300, how often at least one hit "
-            "would have been found. Per complex 1 - (1 - p)^k with p = its observed hit fraction (treats trajectories as "
-            "independent), averaged over the complexes of the set. **Read it downward from 300**: at k = 300 it is "
-            "structurally below the measured `any_hit` (a complex with >= 1 hit contributes 1 - (1 - p)^300 < 1 instead of a "
-            "full success), so the two must not be compared"),
+            "would have been found, averaged over the complexes of the set. Estimated per run as 1 - C(n-h, k) / C(n, k) "
+            "(n = 300 poses, h = its hits): the probability that a k-subset of the run's trajectories contains no hit. This "
+            "is the unbiased (UMVU) estimator of 1 - (1 - p)^k, it needs no assumption beyond the trajectories of a run "
+            "being exchangeable, and at k = n it returns exactly the measured `any_hit`"),
 ]
 
 
@@ -104,9 +105,37 @@ def per_complex_protocol(docked: pd.DataFrame, rmsd_col: str = "rmsd_to_crystal"
     return out.reset_index()
 
 
+def _log_comb(a: np.ndarray, b: float) -> np.ndarray:
+    """log C(a, b) for real array *a* and scalar *b* (a >= b >= 0)."""
+    return gammaln(a + 1.0) - gammaln(b + 1.0) - gammaln(a - b + 1.0)
+
+
+def sampling_success(n_hit, n_pose, k: int) -> np.ndarray:
+    """Unbiased per-run estimate of the sampling success at a budget of *k* trajectories.
+
+    A run stores ``n_pose`` trajectories of which ``n_hit`` are hits. The trajectories of a run
+    differ only by random seed, so they are exchangeable, and the probability that *k* of them
+    all miss is estimated **without bias** by the hypergeometric ``C(n-h, k) / C(n, k)`` -- the
+    UMVU estimator of ``(1 - p)^k``.
+
+    This replaces the plug-in ``1 - (1 - h/n)^k`` used before 2026-12-23, which is biased
+    downward (Jensen) because it substitutes the estimate ``h/n`` into a non-linear function.
+    The estimator here needs no independence assumption beyond exchangeability within the run
+    and, at ``k = n_pose``, reduces exactly to the measured ``any_hit`` (0 when the run has no
+    hit, 1 when it has any), so the two columns are directly comparable.
+    """
+    h = np.asarray(n_hit, dtype=float)
+    n = np.asarray(n_pose, dtype=float)
+    kk = float(k)
+    miss = np.zeros_like(h)
+    enough = (n - h) >= kk          # otherwise every k-subset contains a hit -> miss prob. 0
+    if np.any(enough):
+        miss[enough] = np.exp(_log_comb(n[enough] - h[enough], kk) - _log_comb(n[enough], kk))
+    return np.where(kk <= n, 1.0 - miss, np.nan)
+
+
 def success_row(g: pd.DataFrame, cutoff: float, n_grid: tuple[int, ...] = N_GRID) -> dict:
     """Success rates of one (set, protocol) group of per-complex rows."""
-    q = g["hit_frac"].to_numpy()
     row = {
         "complexes": len(g),
         "poses_hit": 100 * g["n_hit"].sum() / g["n"].sum(),
@@ -116,7 +145,7 @@ def success_row(g: pd.DataFrame, cutoff: float, n_grid: tuple[int, ...] = N_GRID
         "top5": 100 * (g["top5_rmsd"] <= cutoff).mean(),
         "top10": 100 * (g["top10_rmsd"] <= cutoff).mean(),
     }
-    row.update({f"N={N}": 100 * np.mean(1 - (1 - q) ** N) for N in n_grid})
+    row.update({f"N={N}": 100 * np.nanmean(sampling_success(g["n_hit"], g["n"], N)) for N in n_grid})
     return row
 
 

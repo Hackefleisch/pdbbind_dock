@@ -142,7 +142,7 @@ delta and by the corrected total score.
 - `top1` — percent of complexes whose best-ranked pose (by the ranking score) is a hit
 - `top5` — percent of complexes with a hit among the 5 best-ranked poses
 - `top10` — percent of complexes with a hit among the 10 best-ranked poses
-- `N=k` — analytic sampling success: percent of complexes expected to have at least one hit among k samples, 1 - (1 - p)^k averaged over complexes, p = per-complex hit fraction (treats samples as independent)
+- `N=k` — estimated sampling success at a budget of k trajectories: per run 1 - C(300-h, k) / C(300, k) with h its hit count (the share of k-subsets of the run's poses containing no hit), averaged over complexes. **Unbiased** estimator of 1 - (1-p)^k, needs only exchangeability within a run, and returns exactly `any_hit` at k = 300. *(Corrected 2026-12-23; the plug-in 1 - (1-p)^k used before understated the budget by up to 3.2 points at k = 150.)*
 
 ### Ranking by `idelta_score`
 
@@ -150,49 +150,49 @@ delta and by the corrected total score.
 
 | set | complexes | poses_hit | any_hit | median_hit_frac | top1 | top5 | top10 | N=10 | N=50 | N=150 | N=300 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| PDBbind | 11444 | 66.1 | 99.7 | 72.0 | 86.0 | 94.0 | 96.1 | 95.5 | 98.7 | 99.3 | 99.5 |
-| PoseBusters | 388 | 69.3 | 99.7 | 73.7 | 89.4 | 96.6 | 97.9 | 96.6 | 99.2 | 99.6 | 99.7 |
+| PDBbind | 11444 | 66.1 | 99.7 | 72.0 | 86.0 | 94.0 | 96.1 | 95.6 | 98.8 | 99.5 | 99.7 |
+| PoseBusters | 388 | 69.3 | 99.7 | 73.7 | 89.4 | 96.6 | 97.9 | 96.7 | 99.2 | 99.7 | 99.7 |
 | Astex Diverse | 84 | 73.0 | 100.0 | 80.7 | 96.4 | 97.6 | 98.8 | 98.0 | 99.8 | 100.0 | 100.0 |
 
 **Starting complex `relax`, protocol `std`** — hit: `rmsd_to_crystal` ≤ 2 Å, ranking by `idelta_score`
 
 | set | complexes | poses_hit | any_hit | median_hit_frac | top1 | top5 | top10 | N=10 | N=50 | N=150 | N=300 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| PDBbind | 11444 | 66.1 | 99.4 | 72.7 | 88.7 | 94.4 | 96.0 | 94.8 | 98.1 | 98.9 | 99.2 |
-| PoseBusters | 388 | 67.6 | 100.0 | 74.2 | 90.7 | 96.1 | 97.7 | 96.6 | 99.4 | 99.9 | 100.0 |
-| Astex Diverse | 84 | 72.1 | 100.0 | 76.7 | 95.2 | 100.0 | 100.0 | 98.2 | 99.8 | 100.0 | 100.0 |
+| PDBbind | 11444 | 66.1 | 99.4 | 72.7 | 88.7 | 94.4 | 96.0 | 94.8 | 98.2 | 99.1 | 99.4 |
+| PoseBusters | 388 | 67.6 | 100.0 | 74.2 | 90.7 | 96.1 | 97.7 | 96.6 | 99.5 | 99.9 | 100.0 |
+| Astex Diverse | 84 | 72.1 | 100.0 | 76.7 | 95.2 | 100.0 | 100.0 | 98.3 | 99.9 | 100.0 | 100.0 |
 
 **Starting complex `apo_relax`, protocol `std`** — hit: `rmsd_to_crystal` ≤ 2 Å, ranking by `idelta_score`
 
 | set | complexes | poses_hit | any_hit | median_hit_frac | top1 | top5 | top10 | N=10 | N=50 | N=150 | N=300 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| PDBbind | 11444 | 35.8 | 95.8 | 27.7 | 73.5 | 85.0 | 88.7 | 74.3 | 88.3 | 93.0 | 94.6 |
-| PoseBusters | 388 | 40.2 | 97.4 | 37.8 | 80.4 | 89.9 | 94.1 | 79.6 | 91.5 | 95.1 | 96.4 |
-| Astex Diverse | 84 | 47.5 | 100.0 | 44.5 | 85.7 | 96.4 | 100.0 | 86.1 | 97.0 | 99.1 | 99.5 |
+| PDBbind | 11444 | 35.8 | 95.8 | 27.7 | 73.5 | 85.0 | 88.7 | 74.5 | 88.8 | 93.8 | 95.8 |
+| PoseBusters | 388 | 40.2 | 97.4 | 37.8 | 80.4 | 89.9 | 94.1 | 79.7 | 91.9 | 95.8 | 97.4 |
+| Astex Diverse | 84 | 47.5 | 100.0 | 44.5 | 85.7 | 96.4 | 100.0 | 86.3 | 97.3 | 99.3 | 100.0 |
 
 **Starting complex `crystal`, protocol `perturb`** — hit: `rmsd_to_crystal` ≤ 2 Å, ranking by `idelta_score`
 
 | set | complexes | poses_hit | any_hit | median_hit_frac | top1 | top5 | top10 | N=10 | N=50 | N=150 | N=300 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| PDBbind | 11444 | 5.7 | 95.3 | 4.0 | 65.9 | 81.3 | 86.1 | 37.3 | 73.9 | 88.4 | 92.7 |
-| PoseBusters | 388 | 7.0 | 96.1 | 5.0 | 67.3 | 83.8 | 87.9 | 42.3 | 76.4 | 89.2 | 93.3 |
-| Astex Diverse | 84 | 8.0 | 97.6 | 6.3 | 81.0 | 89.3 | 95.2 | 48.3 | 83.5 | 93.7 | 96.3 |
+| PDBbind | 11444 | 5.7 | 95.3 | 4.0 | 65.9 | 81.3 | 86.1 | 37.7 | 75.5 | 90.8 | 95.3 |
+| PoseBusters | 388 | 7.0 | 96.1 | 5.0 | 67.3 | 83.8 | 87.9 | 42.7 | 77.8 | 91.5 | 96.1 |
+| Astex Diverse | 84 | 8.0 | 97.6 | 6.3 | 81.0 | 89.3 | 95.2 | 48.7 | 84.7 | 95.2 | 97.6 |
 
 **Starting complex `relax`, protocol `perturb`** — hit: `rmsd_to_crystal` ≤ 2 Å, ranking by `idelta_score`
 
 | set | complexes | poses_hit | any_hit | median_hit_frac | top1 | top5 | top10 | N=10 | N=50 | N=150 | N=300 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| PDBbind | 11444 | 5.7 | 95.4 | 4.0 | 72.0 | 84.6 | 88.4 | 37.5 | 74.2 | 88.7 | 92.9 |
-| PoseBusters | 388 | 7.0 | 95.1 | 4.7 | 72.9 | 83.5 | 88.1 | 42.2 | 76.4 | 88.8 | 92.5 |
-| Astex Diverse | 84 | 8.0 | 98.8 | 5.7 | 85.7 | 91.7 | 94.0 | 47.7 | 83.8 | 95.3 | 97.9 |
+| PDBbind | 11444 | 5.7 | 95.4 | 4.0 | 72.0 | 84.6 | 88.4 | 37.9 | 75.8 | 91.1 | 95.4 |
+| PoseBusters | 388 | 7.0 | 95.1 | 4.7 | 72.9 | 83.5 | 88.1 | 42.6 | 77.8 | 90.8 | 95.1 |
+| Astex Diverse | 84 | 8.0 | 98.8 | 5.7 | 85.7 | 91.7 | 94.0 | 48.1 | 85.2 | 96.8 | 98.8 |
 
 **Starting complex `apo_relax`, protocol `perturb`** — hit: `rmsd_to_crystal` ≤ 2 Å, ranking by `idelta_score`
 
 | set | complexes | poses_hit | any_hit | median_hit_frac | top1 | top5 | top10 | N=10 | N=50 | N=150 | N=300 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| PDBbind | 11444 | 4.3 | 88.5 | 2.3 | 53.1 | 69.7 | 75.6 | 29.2 | 62.0 | 78.1 | 84.1 |
-| PoseBusters | 388 | 5.3 | 88.4 | 3.3 | 57.5 | 71.9 | 77.3 | 33.8 | 65.7 | 79.4 | 84.4 |
-| Astex Diverse | 84 | 6.1 | 94.0 | 4.0 | 64.3 | 79.8 | 88.1 | 38.8 | 74.6 | 88.6 | 92.2 |
+| PDBbind | 11444 | 4.3 | 88.5 | 2.3 | 53.1 | 69.7 | 75.6 | 29.5 | 63.6 | 81.3 | 88.5 |
+| PoseBusters | 388 | 5.3 | 88.4 | 3.3 | 57.5 | 71.9 | 77.3 | 34.1 | 67.1 | 82.1 | 88.4 |
+| Astex Diverse | 84 | 6.1 | 94.0 | 4.0 | 64.3 | 79.8 | 88.1 | 39.1 | 76.2 | 90.7 | 94.0 |
 
 ### Ranking by `total_score`
 
@@ -200,49 +200,49 @@ delta and by the corrected total score.
 
 | set | complexes | poses_hit | any_hit | median_hit_frac | top1 | top5 | top10 | N=10 | N=50 | N=150 | N=300 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| PDBbind | 11444 | 66.1 | 99.7 | 72.0 | 73.0 | 90.1 | 93.6 | 95.5 | 98.7 | 99.3 | 99.5 |
-| PoseBusters | 388 | 69.3 | 99.7 | 73.7 | 82.5 | 94.6 | 96.9 | 96.6 | 99.2 | 99.6 | 99.7 |
+| PDBbind | 11444 | 66.1 | 99.7 | 72.0 | 73.0 | 90.1 | 93.6 | 95.6 | 98.8 | 99.5 | 99.7 |
+| PoseBusters | 388 | 69.3 | 99.7 | 73.7 | 82.5 | 94.6 | 96.9 | 96.7 | 99.2 | 99.7 | 99.7 |
 | Astex Diverse | 84 | 73.0 | 100.0 | 80.7 | 71.4 | 92.9 | 96.4 | 98.0 | 99.8 | 100.0 | 100.0 |
 
 **Starting complex `relax`, protocol `std`** — hit: `rmsd_to_crystal` ≤ 2 Å, ranking by `total_score`
 
 | set | complexes | poses_hit | any_hit | median_hit_frac | top1 | top5 | top10 | N=10 | N=50 | N=150 | N=300 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| PDBbind | 11444 | 66.1 | 99.4 | 72.7 | 90.2 | 95.5 | 96.7 | 94.8 | 98.1 | 98.9 | 99.2 |
-| PoseBusters | 388 | 67.6 | 100.0 | 74.2 | 92.5 | 96.9 | 98.7 | 96.6 | 99.4 | 99.9 | 100.0 |
-| Astex Diverse | 84 | 72.1 | 100.0 | 76.7 | 97.6 | 98.8 | 100.0 | 98.2 | 99.8 | 100.0 | 100.0 |
+| PDBbind | 11444 | 66.1 | 99.4 | 72.7 | 90.2 | 95.5 | 96.7 | 94.8 | 98.2 | 99.1 | 99.4 |
+| PoseBusters | 388 | 67.6 | 100.0 | 74.2 | 92.5 | 96.9 | 98.7 | 96.6 | 99.5 | 99.9 | 100.0 |
+| Astex Diverse | 84 | 72.1 | 100.0 | 76.7 | 97.6 | 98.8 | 100.0 | 98.3 | 99.9 | 100.0 | 100.0 |
 
 **Starting complex `apo_relax`, protocol `std`** — hit: `rmsd_to_crystal` ≤ 2 Å, ranking by `total_score`
 
 | set | complexes | poses_hit | any_hit | median_hit_frac | top1 | top5 | top10 | N=10 | N=50 | N=150 | N=300 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| PDBbind | 11444 | 35.8 | 95.8 | 27.7 | 71.8 | 84.1 | 87.5 | 74.3 | 88.3 | 93.0 | 94.6 |
-| PoseBusters | 388 | 40.2 | 97.4 | 37.8 | 78.9 | 89.2 | 91.0 | 79.6 | 91.5 | 95.1 | 96.4 |
-| Astex Diverse | 84 | 47.5 | 100.0 | 44.5 | 85.7 | 95.2 | 97.6 | 86.1 | 97.0 | 99.1 | 99.5 |
+| PDBbind | 11444 | 35.8 | 95.8 | 27.7 | 71.8 | 84.1 | 87.5 | 74.5 | 88.8 | 93.8 | 95.8 |
+| PoseBusters | 388 | 40.2 | 97.4 | 37.8 | 78.9 | 89.2 | 91.0 | 79.7 | 91.9 | 95.8 | 97.4 |
+| Astex Diverse | 84 | 47.5 | 100.0 | 44.5 | 85.7 | 95.2 | 97.6 | 86.3 | 97.3 | 99.3 | 100.0 |
 
 **Starting complex `crystal`, protocol `perturb`** — hit: `rmsd_to_crystal` ≤ 2 Å, ranking by `total_score`
 
 | set | complexes | poses_hit | any_hit | median_hit_frac | top1 | top5 | top10 | N=10 | N=50 | N=150 | N=300 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| PDBbind | 11444 | 5.7 | 95.3 | 4.0 | 29.3 | 55.6 | 67.8 | 37.3 | 73.9 | 88.4 | 92.7 |
-| PoseBusters | 388 | 7.0 | 96.1 | 5.0 | 36.6 | 63.9 | 75.3 | 42.3 | 76.4 | 89.2 | 93.3 |
-| Astex Diverse | 84 | 8.0 | 97.6 | 6.3 | 25.0 | 59.5 | 72.6 | 48.3 | 83.5 | 93.7 | 96.3 |
+| PDBbind | 11444 | 5.7 | 95.3 | 4.0 | 29.3 | 55.6 | 67.8 | 37.7 | 75.5 | 90.8 | 95.3 |
+| PoseBusters | 388 | 7.0 | 96.1 | 5.0 | 36.6 | 63.9 | 75.3 | 42.7 | 77.8 | 91.5 | 96.1 |
+| Astex Diverse | 84 | 8.0 | 97.6 | 6.3 | 25.0 | 59.5 | 72.6 | 48.7 | 84.7 | 95.2 | 97.6 |
 
 **Starting complex `relax`, protocol `perturb`** — hit: `rmsd_to_crystal` ≤ 2 Å, ranking by `total_score`
 
 | set | complexes | poses_hit | any_hit | median_hit_frac | top1 | top5 | top10 | N=10 | N=50 | N=150 | N=300 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| PDBbind | 11444 | 5.7 | 95.4 | 4.0 | 70.4 | 84.4 | 87.9 | 37.5 | 74.2 | 88.7 | 92.9 |
-| PoseBusters | 388 | 7.0 | 95.1 | 4.7 | 72.4 | 84.0 | 87.4 | 42.2 | 76.4 | 88.8 | 92.5 |
-| Astex Diverse | 84 | 8.0 | 98.8 | 5.7 | 83.3 | 92.9 | 95.2 | 47.7 | 83.8 | 95.3 | 97.9 |
+| PDBbind | 11444 | 5.7 | 95.4 | 4.0 | 70.4 | 84.4 | 87.9 | 37.9 | 75.8 | 91.1 | 95.4 |
+| PoseBusters | 388 | 7.0 | 95.1 | 4.7 | 72.4 | 84.0 | 87.4 | 42.6 | 77.8 | 90.8 | 95.1 |
+| Astex Diverse | 84 | 8.0 | 98.8 | 5.7 | 83.3 | 92.9 | 95.2 | 48.1 | 85.2 | 96.8 | 98.8 |
 
 **Starting complex `apo_relax`, protocol `perturb`** — hit: `rmsd_to_crystal` ≤ 2 Å, ranking by `total_score`
 
 | set | complexes | poses_hit | any_hit | median_hit_frac | top1 | top5 | top10 | N=10 | N=50 | N=150 | N=300 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| PDBbind | 11444 | 4.3 | 88.5 | 2.3 | 49.9 | 66.1 | 71.8 | 29.2 | 62.0 | 78.1 | 84.1 |
-| PoseBusters | 388 | 5.3 | 88.4 | 3.3 | 55.7 | 70.1 | 75.0 | 33.8 | 65.7 | 79.4 | 84.4 |
-| Astex Diverse | 84 | 6.1 | 94.0 | 4.0 | 65.5 | 77.4 | 83.3 | 38.8 | 74.6 | 88.6 | 92.2 |
+| PDBbind | 11444 | 4.3 | 88.5 | 2.3 | 49.9 | 66.1 | 71.8 | 29.5 | 63.6 | 81.3 | 88.5 |
+| PoseBusters | 388 | 5.3 | 88.4 | 3.3 | 55.7 | 70.1 | 75.0 | 34.1 | 67.1 | 82.1 | 88.4 |
+| Astex Diverse | 84 | 6.1 | 94.0 | 4.0 | 65.5 | 77.4 | 83.3 | 39.1 | 76.2 | 90.7 | 94.0 |
 
 **Reading the tables**
 
@@ -258,8 +258,8 @@ delta and by the corrected total score.
    Compared with the first pass on the legacy zips (uncorrected RMSD, 2026-10-13), the symmetry
    correction added 1–3 points everywhere (e.g. `relax` · `perturb` Top-1 70.6 → 72.0 % on PDBbind).
    The interpretation of all six settings is in S1.
-3. One Perturb pose in ≈ 18 is a hit, so the budget matters: at N = 150 (the thesis budget) the
-   analytic any-hit rate is 89 %, at 300 it is 93 %.
+3. One Perturb pose in ≈ 18 is a hit, so the budget matters: for `relax` · `perturb` the estimated
+   any-hit rate is 91 % at N = 150 (the thesis budget) against the measured 95 % at 300.
 4. Interface delta vs. total score as the ranker (Top-1, interface delta / total score):
 
 | combination | PDBbind | PoseBusters | Astex |
@@ -347,8 +347,9 @@ resists → baseline affinity correlation → outlook (Paper 2).*
   and the receptor bias removed, RosettaLigand samples a much more diverse set of states with equal
   energetic profiles; the any-hit rate falls only moderately (95 → 88 %) while Top-1 falls hard
   (72 → 53 %). This is the sampling-side view of the degeneracy that T2 quantifies (S6).
-- **Sampling budget.** One Perturb pose in ≈ 18 is a hit; the analytic any-hit rate is 89 % at N = 150
-  and 93 % at N = 300 for `relax` · `perturb`, 78 % and 84 % for `apo_relax` · `perturb`.
+- **Sampling budget.** One Perturb pose in ≈ 18 is a hit; the estimated any-hit rate is 91 % at
+  N = 150 against 95 % measured at N = 300 for `relax` · `perturb`, 81 % against 88 % for
+  `apo_relax` · `perturb` *(unbiased estimator, corrected 2026-12-23)*.
 - **Caveats that must travel with the claims:** re-docking into the known pocket with a ≤ 5 Å start;
   the crystal conformer is in the rotamer library (§0.2); the receptor is holo-derived in all three
   states; `apo_relax` is not an apo structure.

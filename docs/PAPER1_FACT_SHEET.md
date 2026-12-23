@@ -155,6 +155,18 @@ The two numbers differ for a reason that must be stated in the methods section:
   set), CleanSplit and LP-PDBBind. Tracks 2 and 3 report all three non-random splits
   (LP-PDBBind, HAC, CleanSplit); the random split by complex is not used anywhere.
 - Ligands of the complete PDBbind set: median 26 heavy atoms (IQR 20–32, range 8–96).
+- **Receptor redundancy** *(measured 2026-12-23)*: the 11,444 complete PDBbind complexes contain
+  **6,037 distinct contacting-chain sequences** — exact sequence identity, not clustering, so this
+  is a lower bound on redundancy. 60.7 % of complexes share their receptor sequence with at least
+  one other, and the largest group holds 157 complexes. This does **not** affect the results, and
+  the check is recorded so the question can be answered rather than argued: (i) Track 1 learns
+  nothing, and re-computing its rates averaged per receptor sequence instead of per complex moves
+  every cell by **≤ 1.1 points**; (ii) Tracks 2 and 3 use the leakage-aware splits, which separate
+  train from test by protein similarity; (iii) the features are seven interface energies with no
+  residue or sequence identity in them, ranked *within* a complex, so there is no target label for
+  a model to memorise. The headline Track 2 gain is unchanged under a bootstrap that resamples
+  whole receptor-sequence groups instead of complexes (Δ Success@1 +1.5, [+0.5, +2.5] against the
+  i.i.d. [+0.6, +2.3]).
 
 ---
 
@@ -206,11 +218,18 @@ de-hydrogenated molecule (logic adapted from Jean-Paul Ebejer's 2012 RDKit UGM p
 | 8–12 | 199 | 200 |
 | > 12 | 299 | 300 |
 
-**The input (crystal) conformer is kept** and loaded into the Rosetta rotamer library together
-with the generated ones (`add_confs_to_res`). This must be disclosed: it is a leak relative to
-the PoseBusters baselines, which start from an RDKit conformer. If kekulisation fails, 100
-conformers are embedded as a fallback — strictly 99, since the code then subtracts one "because
-the initial conformation will be kept", so the library again holds 100.
+**The input (crystal) conformer is kept by design** and loaded into the Rosetta rotamer library
+together with the generated ones (`add_confs_to_res`). This is a deliberate feature of the
+experiment, not an oversight: the question the paper asks is *given that the correct answer is
+reachable, does RosettaLigand find it and does its score recognise it?*, and keeping the crystal
+conformer in the library removes conformer generation as a confound so that the measurement
+isolates **search and scoring**. The consequence has to be stated wherever a rate is quoted — the
+bound conformer is always available to the sampler, so these are not numbers about conformer
+prediction — but it is not a defect to apologise for. It would become a genuine leak only in a
+head-to-head comparison with methods that generate their own conformer; the paper makes no such
+comparison (§5.6). If kekulisation fails, 100 conformers are embedded as a fallback — strictly
+99, since the code then subtracts one "because the initial conformation will be kept", so the
+library again holds 100.
 
 ### 2.3 Receptor states
 
@@ -277,6 +296,17 @@ The seven non-zero interface-delta terms —
 set of Tracks 2 and 3; `idelta_score` is their weighted sum with the default weights (verified to
 1e-4 across the extraction). Raw terms are stored *before* weighting (the interface value is
 divided by its weight on write), so any reweighting is possible after the fact.
+
+> **These seven are not a selection, they are all of them.** All 25 `raw_delta_*` columns are
+> stored, and the other **18 are identically zero in every pose of the extraction** *(verified
+> 2026-12-23)*: `fa_dun`, `fa_intra_rep`, `rama`, `omega`, `p_aa_pp`, `ref`, `pro_close`,
+> `hbond_sr_bb`, `hbond_lr_bb`, the four disulfide terms and the five constraint terms. They
+> vanish by construction — the interface delta is the energy of the complex minus the energy of
+> the separated partners, so every term that is internal to the ligand or internal to the protein
+> cancels exactly, and what survives is the inter-molecular part of the score function. **There is
+> no eighth interface term to add.** This matters for Track 2 (§7.7): a statement about these
+> seven numbers is a statement about everything Rosetta's ligand score function can say about a
+> protein–ligand interface, not about a feature table someone chose.
 
 ### 2.6 RMSD definition, and two corrections applied on access
 
@@ -464,7 +494,7 @@ below is first computed inside one run and then summarised over the complexes of
 | `median_hit_frac` | the **typical** run's hit rate | median over complexes of (hits ÷ 300) | How dense are hits in a typical run? |
 | `any_hit` | **sampling success** | % of complexes with ≥ 1 hit among their 300 | Did the sampler find the answer *at all*? (no score involved) |
 | `top1`, `top5`, `top10` | **ranking success** | % of complexes whose k best-*scoring* poses include a hit | Does the score put the answer on top? |
-| `N=k` | **estimated sampling success at a smaller budget** | mean over complexes of 1 − (1 − p)^k, with p = hits ÷ 300 | With k trajectories instead of 300, how often would at least one hit have been found? (an estimate under an independence model — see the two limits below) |
+| `N=k` | **estimated sampling success at a smaller budget** | mean over complexes of 1 − C(300−h, k) ⁄ C(300, k), with h = the run's hits | With k trajectories instead of 300, how often would at least one hit have been found? (unbiased — see below) |
 
 **What `poses_hit` means.** It is the share of *individual docking trajectories* that end within
 2 Å — one number for the whole set, pooled over complexes. Because every complete run has exactly
@@ -489,23 +519,30 @@ Three things follow, and they are the reason the column is in the tables at all:
   often it *finds* the pose — §5.5 treats that separately.
 
 **What `N=k` means.** Every run here used 300 trajectories, so "would 50 have been enough?" cannot
-be answered by re-running — it is estimated. For each complex, take p = its observed hit fraction,
-treat trajectories as independent draws with that probability, and the chance that at least one of
-k draws is a hit is 1 − (1 − p)^k. The column is the average of that quantity over the complexes
-of the set. Worked example: a complex with the headline median of 7 hits in 300 has p = 0.0233, so
-k = 10 → 21 %, k = 50 → 69 %, k = 150 → 97 %.
+be answered by re-running — it is estimated. The trajectories of one run differ only by their
+random seed, so they are **exchangeable**, and the probability that a budget of k of them contains
+no hit is estimated by the share of k-subsets of the run's 300 poses that contain no hit,
+C(300−h, k) ⁄ C(300, k) with h the run's hit count. The column is the average of 1 minus that
+quantity over the complexes of the set. Worked example: a complex with the headline median of 7
+hits in 300 gives k = 10 → 21 %, k = 50 → 73 %, k = 150 → 99 %.
 
-Two limits travel with any use of it:
+Two properties make this the form to quote *(estimator corrected 2026-12-23; the earlier tables
+used the plug-in 1 − (1 − p)^k with p = h ⁄ 300)*:
 
-1. ***(interpretation)*** **Independence is assumed and is probably optimistic.** Trajectories of
-   one run share a start, a receptor and a rotamer library; if their outcomes are positively
-   correlated, the true curve rises more slowly than the formula. This was not measured.
-2. **At k = 300 the column is structurally below the measured `any_hit`, and the two must not be
-   compared.** A complex with ≥ 1 hit counts as a full success in `any_hit` but contributes only
-   1 − (1 − p)^300 < 1 here, while a complex with no hit contributes 0 to both. The resulting gap
-   (84.1 against 88.5 for `apo_relax · perturb`) is an artefact of plugging the observed p back
-   into the formula, not evidence about trajectory correlation. **The column is for reading
-   downward from 300, not for validating the 300.**
+1. **It is unbiased.** It is the minimum-variance unbiased estimator of 1 − (1 − p)^k, whereas the
+   plug-in substitutes an estimate of p into a non-linear function and is therefore biased
+   downward by Jensen's inequality. The bias grows with k: on `apo_relax · perturb` the plug-in
+   understates the budget by 1.6 points at k = 50 and **3.2 points at k = 150** (78.1 against
+   81.3).
+2. **At k = 300 it returns exactly the measured `any_hit`** (a run with ≥ 1 hit contributes 1, a
+   run with none contributes 0), so the estimate and the measurement are on the same scale and the
+   column can be read in either direction. The earlier caveat that the two "must not be compared"
+   described the plug-in's bias at its own endpoint and no longer applies.
+
+No independence assumption beyond exchangeability within a run is needed. (The trajectories of one
+run share a receptor, a start distribution and a rotamer library, but those *define* the run's
+distribution rather than correlating draws within it; conditional on them the 300 trajectories are
+independent by construction.)
 
 Ranking score throughout: **the Rosetta interface delta** (§5.4 gives the comparison with the
 total score). §5.2 carries `poses_hit`, `median_hit_frac`, `any_hit` and `top1/5/10`; the `N=k`
@@ -535,6 +572,24 @@ or for `apo_relax` near, the crystal placement):
 without its ligand, start displaced by up to 5 Å) and the one in which the ranking problem is
 clearest. `relax · perturb` is the realistic holo setting.
 
+**How the three set columns may be read.** The sets differ in size by two orders of magnitude —
+11,444 / 388 / **84** complexes — and each rate is a census of its own set, not a sample estimate.
+A difference of a few points between sets is therefore **not** a finding: on Astex a single
+complex is 1.2 points, so the 11-point spread of Top-1 between PDBbind and Astex on
+`apo_relax · perturb` (53.1 vs 64.3) is within what 84 complexes do by themselves, and no reading
+in this document rests on it. What the three columns *do* support is the **pattern**, and the
+pattern holds exactly: in every one of the three sets, `std` ranks above `perturb` for each of
+the three receptor states (9 of 9 comparisons), `apo_relax` ranks below both other states for
+each of the two protocols (6 of 6), `apo_relax · perturb` is the lowest cell, and the
+sampling/ranking gap there is of the same size (29.7–35.4 points). The two sets that are *not*
+PDBbind reproduce that structure although one of them has 84 complexes. That agreement is the
+evidence that the behaviour is a property of the method and not of PDBbind's composition —
+whereas the individual cell-to-cell differences are not (Astex, for instance, puts `crystal · std`
+1.2 points above `relax · std` where the other two sets put it below, which is one complex).
+**Comparisons made *within* a set are a different matter** and stay legitimate at any size,
+because they are paired on the same complexes — e.g. crystal against relax, or interface delta
+against total score, in §5.4 and §5.5.
+
 ### 5.3 The sampling / ranking gap — the central result of Track 1
 
 | Setting | any_hit (sampling) | top1 (ranking) | **Gap** |
@@ -549,24 +604,24 @@ pose-level hit rate: **4.3 %** on `apo_relax · perturb` (one pose in 23) and **
 `relax · perturb` (one in 18). The score is therefore far better than chance, but unreliable.
 
 **Sampling budget (the `N=k` columns).** Estimated sampling success had the run used k
-trajectories instead of 300, PDBbind, definition and limits in §5.1. The last column is the
-*measured* `any_hit` at 300 and is shown only to make the structural gap of §5.1 point 2 visible —
-it is not a validation of the estimate.
+trajectories instead of 300, PDBbind, definition in §5.1. At k = 300 the estimator returns the
+measured `any_hit` by construction, so the last column is a consistency check rather than a
+separate number.
 
-| Setting | N=10 | N=50 | N=150 | N=300 (estimate) | measured `any_hit` |
-|---|---|---|---|---|---|
-| `crystal · std` | 95.5 | 98.7 | 99.3 | 99.5 | 99.7 |
-| `relax · std` | 94.8 | 98.1 | 98.9 | 99.2 | 99.4 |
-| `apo_relax · std` | 74.3 | 88.3 | 93.0 | 94.6 | 95.8 |
-| `crystal · perturb` | 37.3 | 73.9 | 88.4 | 92.7 | 95.3 |
-| `relax · perturb` | 37.5 | 74.2 | 88.7 | 92.9 | 95.4 |
-| **`apo_relax · perturb`** | **29.2** | **62.0** | **78.1** | **84.1** | **88.5** |
+| Setting | N=10 | N=50 | N=150 | N=300 (= measured `any_hit`) |
+|---|---|---|---|---|
+| `crystal · std` | 95.6 | 98.8 | 99.4 | 99.6 |
+| `relax · std` | 94.8 | 98.2 | 99.1 | 99.4 |
+| `apo_relax · std` | 74.5 | 88.8 | 93.8 | 95.8 |
+| `crystal · perturb` | 37.7 | 75.5 | 90.8 | 95.3 |
+| `relax · perturb` | 37.9 | 75.8 | 91.1 | 95.4 |
+| **`apo_relax · perturb`** | **29.5** | **63.6** | **81.3** | **88.5** |
 
-For the headline setting on the other two sets: PoseBusters 33.8 / 65.7 / 79.4 / 84.4 (measured
-88.4), Astex 38.8 / 74.6 / 88.6 / 92.2 (measured 94.0).
+For the headline setting on the other two sets: PoseBusters 34.1 / 67.1 / 82.1 / 88.4, Astex
+39.1 / 76.2 / 90.7 / 94.0.
 
 Read from this table: with perturbed starts the budget still buys success at 300 — going from 150
-to 300 adds 4.2 points on `relax · perturb` and 5.9 on `apo_relax · perturb` — whereas from the
+to 300 adds 4.3 points on `relax · perturb` and 7.2 on `apo_relax · perturb` — whereas from the
 unperturbed start 10 trajectories already reach 95 % and the rest is nearly flat.
 
 ### 5.4 Interface delta against total score as the ranker (Top-1, interface delta / total score)
@@ -591,7 +646,10 @@ independent of the receptor's structural quality.
 
 - **The sampler is strong.** A pose ≤ 2 Å is among 300 samples for ≈ 95 % of complexes from the
   crystal or relaxed receptor and for ≈ 88 % from the ligand-away receptor. PoseBusters and Astex
-  behave like PDBbind, so the numbers are not a PDBbind artefact.
+  reproduce the same level and, more to the point, the same *pattern* across the six settings
+  (§5.2), which is the indication that this is a property of the protocol rather than of PDBbind's
+  composition. The three sets are not treated as three measurements of one number, and the
+  differences between them are not read.
 - ***(interpretation)* Relaxation before docking is not necessary.** The crystal receptor samples
   as well as the relaxed one (any-hit 95.3 vs 95.4 %) and ranks 4.7–6.1 points lower with
   interface delta (65.9 vs 72.0 % on PDBbind, 67.3 vs 72.9 % on PoseBusters, 81.0 vs 85.7 % on
@@ -639,10 +697,15 @@ independent of the receptor's structural quality.
 - This is **re-docking into the known pocket**, with a start within 5 Å of the crystal placement
   (Perturb) or at it (Standard). **Nothing here is blind docking**, and a comparison with
   deep-learning or blind-docking methods must say so.
-- The **crystal conformer is in the rotamer library** (§2.2).
+- The **crystal conformer is in the rotamer library** (§2.2) — by design, so that the experiment
+  measures search and scoring rather than conformer generation. Every rate therefore presumes the
+  bound conformer is available to the sampler.
 - All three receptor states are **holo-derived**; `apo_relax` is not an apo structure.
 - Success rates are per docking run with the symmetry-corrected RMSD; thesis-era numbers (150
   poses per protocol, uncorrected RMSD) are superseded and must not be quoted.
+- **Differences between the benchmark sets are not read** (§5.2). Astex has 84 complexes, where
+  one complex is 1.2 points; the sets support the agreement of the *pattern*, not a ranking of the
+  sets against each other.
 
 ---
 
@@ -917,7 +980,14 @@ whole-complex `raw_*` totals instead gives slightly more degeneracy and a *weake
 
 A run is a **Top-1 failure** when its best-scored pose is > 2 Å although at least one pose ≤ 2 Å
 exists. On `apo_relax · perturb`, PDBbind complete complexes: 10,127 runs have a hit, and
-**4,054 of them are Top-1 failures**. For each, take the wrong winner and the best-scored *correct*
+**4,054 of them are Top-1 failures**.
+
+> **Denominator warning, because §7.6 and §7.7 use different ones.** This section is over the
+> runs with **≥ 1** hit (10,127 runs, 4,054 failures); §7.6 is over the runs with **≥ 2** hits
+> (9,174 runs, 3,431 failures), because an oracle needs two positives. The two near-miss figures
+> are therefore not in conflict and must not be added: among the ≥ 1-hit failures the winner is
+> 2–5 Å in **57.7 %** and > 5 Å in **42.3 %**; among the ≥ 2-hit failures of §7.6 it is 2–5 Å in
+> **60.0 %** and > 5 Å in **40.0 %** *(both re-measured 2026-12-23)*. For each, take the wrong winner and the best-scored *correct*
 pose of the same run, and decompose the margin into the seven terms weighted by Rosetta's defaults
 (the seven contributions sum exactly to the margin; verified to 5e-6).
 
@@ -956,6 +1026,27 @@ only two points, and cross-validated per-complex weights are *worse* than the de
 limitation is the **term set**, not the models: these seven numbers do not contain the
 information that distinguishes the correct basin from the best competing wrong minimum — not in
 a linear combination, and, judging by the LambdaRank tree, not in a non-linear one either.
+
+**And the seven are not a feature choice that a richer table could repair.** They are the complete
+inter-molecular vocabulary of Rosetta's ligand score function: of the 25 stored interface terms
+the other 18 are identically zero because every intra-ligand and intra-protein term cancels when
+the partners are separated (§2.5). So the statement is about Rosetta's energy function at an
+interface, not about the subset of it that was tabulated here.
+
+> **The hedge this conclusion needs, and its exact scope.** What the evidence establishes is that
+> the seven terms are **insufficient**: no function of them — linear (the per-complex in-sample
+> oracle of §7.6, which is strictly freer than any global weighting) nor non-linear (the
+> LambdaRank tree) — separates the correct pose from the best competing wrong minimum beyond
+> about 1.5 points of Top-1. What it does **not** establish is that they are *enrichable*: that a
+> richer physical description would carry the missing information. The experiments here are all
+> functions of the same seven numbers, so they cannot distinguish "the description is too thin"
+> from "the discrimination is not available at this level of description at all" — the latter
+> being possible if the decisive difference lies in solvation entropy, receptor flexibility or
+> other quantities no additive interface energy evaluates. Distinguishing the two would require
+> finding a descriptor that *does* separate them, and the absence of such a descriptor cannot be
+> demonstrated by enumeration. **Word it as "these terms do not contain it", never as "a better
+> term set would".** §5.7 adds one bounded, externally defined probe outside the term set
+> (physical validity) and reports what it finds.
 
 ### 7.8 Example complexes
 
@@ -1283,13 +1374,19 @@ prerequisite for the ensemble proposal, not a detail of it.
 
 1. **Never call `apo_relax` "apo".** It is a holo-derived receptor relaxed without its ligand.
 2. **Nothing here is blind docking.** Standard starts at the crystal placement, Perturb is
-   pocket-centred within 5 Å, and the crystal conformer is in the rotamer library. Any comparison
-   with deep-learning or blind-docking methods must state all three.
+   pocket-centred within 5 Å, and the crystal conformer is in the rotamer library by design
+   (§2.2). The paper characterises RosettaLigand and attempts to improve it; it does not rank
+   itself against blind-docking or deep-learning methods, and any sentence that moves in that
+   direction has to state all three conditions first.
 3. **Thesis-era numbers are not quoted** (150 poses per protocol, pre-fix ligand handling,
    uncorrected RMSD). This includes the thesis sampling table, its ML-head numbers, its
    PoseBusters-validity ranking, and the legacy affinity correlations.
 4. **Success rates are per docking run**, with the symmetry-corrected, in-place RMSD, hit ≤ 2 Å.
 5. **The interface delta is the ranking score throughout** (§5.4).
+5a. **Do not read differences between the benchmark sets.** Each rate is a census of its own set
+   and the sets differ in size by two orders of magnitude (11,444 / 388 / 84). Quote their
+   agreement in pattern as the evidence against a PDBbind artefact (§5.2); comparisons *within* a
+   set are paired on the same complexes and stay legitimate at any size.
 6. All stored energies keep their legacy semantics; the two corrections of §2.6 are applied on
    access. `runner.py` and the XMLs were deliberately **not** "fixed", because the data will not
    be re-docked.
@@ -1381,6 +1478,8 @@ Listed so that the manuscript does not over-claim. These are **not** plans.
 | §4 completion / failures | `complexes.parquet` (`complete`, `error`), `docking_analysis/failed_pdb_ids/`, `data/failed_logs/*.err` |
 | §5 benchmark tables | `uv run python -m docking_analysis.benchmark` → `data/figures/benchmark/success_*.csv` (all columns, both ranking scores: `success_tables_rmsd_to_crystal_2A.md`) |
 | §5.1 hit-count distribution | `per_complex_protocol_pdbbind_rmsd_to_crystal_idelta_score_2A.parquet` in the same folder, columns `n_hit` / `hit_frac` |
+| §5.1, §5.3 the `N=k` estimator | `docking_analysis.benchmark.sampling_success` (unbiased hypergeometric form, 2026-12-23) |
+| §5.7 physical validity | `uv run python -m docking_analysis.validity` → `data/docking_stats/validity/{poses.parquet, summary.csv}`, tables `data/figures/benchmark/validity.md` |
 | §6 starting position | `uv run python -m start_dependency.import_source` (from her folder, verifies) then `start_dependency.report` → `data/figures/start_dependency/start_dependency_tables.md`; per-run summary `start_dependency/success_rates.csv` |
 | §7.4, §7.5 ranking | `uv run python -m ranking.train …`; `data/figures/ranking/ranking_results.csv` |
 | §7.6 oracle / degeneracy | `uv run python -m ranking.degeneracy[_report]`; `data/ranking/degeneracy/summary.csv`, `data/figures/degeneracy/oracle_gap.csv` |

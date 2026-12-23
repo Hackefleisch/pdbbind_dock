@@ -45,6 +45,7 @@ docking_analysis/        Track 1 — extraction + benchmark tables (see "Analysi
   constants.py           ALL paths of the project; package data paths
   extract.py             H5 -> parquet (data/docking_stats/<set>_full/)
   benchmark.py           success-rate tables per receptor state x protocol
+  validity.py            PoseBusters physical-validity checks on the returned poses
   scfx_weights.json, failed_pdb_ids/, splits.csv   tracked package data
 ranking/                 Track 2 — ranking approaches vs. the unmodified interface delta
   data.py                pose tables from docked.parquet: the 7 interface terms, hit labels, buckets, 3 splits
@@ -130,7 +131,25 @@ notebooks in the repository; the former exploratory notebooks were folded into
 - `benchmark.py` — six success-rate tables, one per receptor state × protocol, with the
   benchmark sets as rows, produced once per ranking score (interface delta and corrected
   total score) and preceded by a column legend. Output: `data/figures/benchmark/`.
-  Run `uv run python -m docking_analysis.benchmark`.
+  Run `uv run python -m docking_analysis.benchmark`. The `N=k` sampling-budget columns use
+  `sampling_success`, the **unbiased** hypergeometric estimator `1 - C(n-h,k)/C(n,k)`
+  (corrected 2026-12-23; the plug-in `1-(1-p)^k` it replaced is biased downward by up to 3.2
+  points at k = 150 and did not reproduce `any_hit` at k = n — the new form does, exactly).
+- `validity.py` — **physical validity of the returned poses** (added 2026-12-23, appendix
+  material): the best-ranked pose of every docking run (6 per complex, all three sets, 71,496
+  poses) through the published PoseBusters battery (`posebusters` 0.6.5, `redock` config),
+  **heavy atoms only on both sides** — the project is heavy-atom by design and the PDBbind
+  reference SDFs carry hydrogens while PoseBusters/Astex ones do not. The receptor is the pose's
+  own reconstructed complex with the ligand (`HETATM`/`UNK`) stripped, so the repacked side chains
+  of that trajectory are what the clash checks see. `pb_valid` = the 18 chemistry/geometry/clash
+  checks; PoseBusters' own `RMSD ≤ 2Å` is kept apart as an independent cross-check of
+  `docking.ligand_rmsd`. **Gotcha:** ligands must be kekulised *before* the hydrogens are removed
+  — these ligands include aromatic N–H systems whose kekulisation depends on the explicit proton,
+  and stripping H first (or writing with `SetKekulize(False)`) produces SDFs RDKit cannot sanitise,
+  which PoseBusters then reports as a pose failure that is really a writer artefact (3 of 8 in the
+  first Astex probe). `uv run python -m docking_analysis.validity [--sets ...] [--limit N]
+  [--report-only]` (~2 h, 22 workers; start it detached) → `data/docking_stats/validity/`,
+  tables `data/figures/benchmark/validity.md`.
 - `scfx_weights.json` — default Rosetta score-function weights as dumped by the runner.
 - `failed_pdb_ids/<set>.txt` — ids of the complexes whose docking failed or was removed
   after the first run (pdbbind 74, posebuster 40, astex 1); derived from `data/failed_logs/`.
@@ -404,6 +423,7 @@ SLURM scripts expect the same names under `$WORKSPACE/data/`.
 | `pdbbind_h5/` | **374 G** | Docking output, 11 460 `.h5` files. |
 | `posebuster_h5/` `astex_h5/` | 14 G / 3.2 G | Docking output for the other two sets. |
 | `docking_stats/<set>_full/` | 3.2 G | **Full-set parquet tables** from `docking_analysis.extract` — the data the analyses must use. |
+| `docking_stats/validity/` | small | PoseBusters checks on the returned poses (`docking_analysis.validity`): `poses.parquet` (one row per complex × protocol: the chosen pose, its score and RMSD, every check), `summary.csv`, `config.json`, `validity.log`. |
 | `ranking/<run>/` | small | Track 2 runs written by `ranking.train`: model, scaler, per-run tables, `results.json/.md`, `train.log`. |
 | `ranking/degeneracy/`, `ranking/degeneracy_total/` | 530 M each | S6 tables of `ranking.degeneracy` (interface-delta terms / raw totals): `runs.parquet`, `poses.parquet` (one row per pose of every perturb run with a hit), `summary.{csv,md}`. |
 | `affinity/` | 27 M | Track 3 (`affinity.train`): `features.parquet` (per complex × pool × aggregation: the aggregated terms, interface delta, RMSD), `labels.csv`, `baseline_all.csv`, `results.csv`, `weights.csv` + `.wts`, `predictions.parquet`, `results.{json,md}`, `train.log`. |

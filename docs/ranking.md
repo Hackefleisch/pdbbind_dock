@@ -17,7 +17,7 @@ The setup was fixed on 2026-10-20:
 
 | Element | Decision |
 |---|---|
-| Features | the **seven non-zero raw interface-delta terms** `raw_delta_{fa_atr, fa_rep, fa_sol, fa_elec, fa_pair, hbond_bb_sc, hbond_sc}` and nothing else; `idelta_score` is their weighted sum (verified to 1e-4 on the extraction) |
+| Features | the **seven non-zero raw interface-delta terms** `raw_delta_{fa_atr, fa_rep, fa_sol, fa_elec, fa_pair, hbond_bb_sc, hbond_sc}` and nothing else; `idelta_score` is their weighted sum (verified to 1e-4 on the extraction). These seven are not a selection: all 25 `raw_delta_*` columns are stored and the other 18 are **identically zero in every pose** (verified 2026-12-23), because every intra-ligand and intra-protein term cancels when the partners are separated. There is no eighth interface term, so a conclusion about these seven is a conclusion about Rosetta's ligand score function at an interface — see the scope hedge in `PAPER1_FACT_SHEET.md` §7.7 |
 | Label | hit ⇔ symmetry-corrected `rmsd_to_crystal` ≤ 2 Å |
 | Training pool | the `relax` · `perturb` and `apo_relax` · `perturb` runs of the PDBbind training complexes. Not the crystal state (its structures are not relaxed; they may carry signals that are not about ranking) and not the std runs (they only add near-identical positives) |
 | Training bucket | one bucket per **complex × receptor state**: all poses docked from the same starting structure. With the default pool that is one perturb run (300 poses); if the std protocol is pooled in (`--protocol … relax_docking_std`) it joins the perturb run of the same state (600 poses). relax and apo_relax buckets of a complex stay separate. Poses are never compared across complexes |
